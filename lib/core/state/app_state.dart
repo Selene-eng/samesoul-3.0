@@ -221,17 +221,54 @@ class SpaceItem {
 
 class ExpertItem {
   ExpertItem({
+    required this.id,
     required this.name,
     required this.desc,
     required this.scope,
+    required this.category,
+    required this.tags,
+    required this.heatText,
+    required this.heatScore,
+    required this.createdOrder,
+    required this.avatarBg,
+    required this.avatarEmoji,
     required this.enabled,
+    this.isTeam = false,
+    this.isCreatedByMe = false,
+    this.isPublished = false,
     this.spaceName,
   });
-  final String name;
-  final String desc;
-  final String scope;
-  bool enabled;
+  final String id;
+  String name;
+  String desc;
+  String scope;
+  String category;
+  List<String> tags;
+  String heatText;
+  final double heatScore;
+  final int createdOrder;
+  final Color avatarBg;
+  final String avatarEmoji;
+  bool enabled; // true = 已聘用 / 我购买的(已启用)
+  final bool isTeam; // true = 专家团, false = 单人专家
+  final bool isCreatedByMe;
+  bool isPublished;
   String? spaceName;
+}
+
+class ExpertTopicBanner {
+  const ExpertTopicBanner({
+    required this.title,
+    required this.categoryTarget,
+    required this.topGradient,
+    required this.emoji,
+    required this.subItems,
+  });
+  final String title;
+  final String categoryTarget;
+  final List<Color> topGradient;
+  final String emoji;
+  final List<String> subItems;
 }
 
 class IntimacyQuest {
@@ -418,6 +455,63 @@ class SamesoulAppState extends ChangeNotifier {
   late List<DeviceNodeItem> deviceNodes;
   late List<AppConnectorEntry> appConnectors;
   late Map<String, bool> chatChannels;
+
+  // 对齐 WorkBuddy「专家 · 技能 · 连接器」三合一工作台与「我的专家」管理页状态
+  int capabilityHubTab = 0; // 0: 专家 | 1: 技能 | 2: 连接器
+  bool showExpertTeams = false; // false: 专家 | true: 专家团
+  String expertSortBy = 'comprehensive'; // 'comprehensive' | 'hottest' | 'newest'
+  String selectedExpertCategory = '全部';
+  String expertSearchQuery = '';
+  bool myExpertsShowPurchased = false; // false: 我创建的 | true: 我购买的
+  bool myExpertsFilterTeams = false; // false: 专家 | true: 专家团
+  String myExpertsSearchQuery = '';
+  bool dailyStationClaimed = false; // Buddy/小同加油站 每日领 100 积分
+  static const List<String> expertCategories = [
+    '全部',
+    '个人守护',
+    'OPC·一人公司',
+    '腾讯专家',
+    '产品设计',
+    '技术工程',
+    '金融投资',
+    '全球发展',
+    '教育学习',
+    '游戏空间',
+    '数据智能',
+    '营销增长',
+    '内容创作',
+    '销售商务',
+  ];
+  static const List<ExpertTopicBanner> expertTopicBanners = [
+    ExpertTopicBanner(
+      title: '电商运营',
+      categoryTarget: '营销增长',
+      topGradient: [Color(0xFFEAE4F8), Color(0xFFDAD1F4)],
+      emoji: '🛍️',
+      subItems: ['中国电商运营专家', '商家宣传页与海报设计师', '跨境电商专家'],
+    ),
+    ExpertTopicBanner(
+      title: '内容创作',
+      categoryTarget: '内容创作',
+      topGradient: [Color(0xFFDCE7DC), Color(0xFFC9DBC9)],
+      emoji: '🎙️',
+      subItems: ['内容创作专家团', '内容创作专家', '微信公众号运营专家'],
+    ),
+    ExpertTopicBanner(
+      title: '投资分析',
+      categoryTarget: '金融投资',
+      topGradient: [Color(0xFFDCE5F2), Color(0xFFC9D8EC)],
+      emoji: '📈',
+      subItems: ['交易分析团队', '股票研究专家', '腾讯自选股股票投研专家团'],
+    ),
+    ExpertTopicBanner(
+      title: '法律咨询',
+      categoryTarget: 'OPC·一人公司',
+      topGradient: [Color(0xFFEAECEF), Color(0xFFDCE0E6)],
+      emoji: '⚖️',
+      subItems: ['法律检索专家', '资深合同法务专家', '财税合规专家团'],
+    ),
+  ];
   late List<ExpertItem> experts;
   late List<SkillMarketItem> skillsMarket;
   late List<RuleItem> rules;
@@ -2060,62 +2154,393 @@ class SamesoulAppState extends ChangeNotifier {
       '飞书 (Lark)': false,
     };
 
+    capabilityHubTab = 0;
+    showExpertTeams = false;
+    expertSortBy = 'comprehensive';
+    selectedExpertCategory = '全部';
+    expertSearchQuery = '';
+    myExpertsShowPurchased = false;
+    myExpertsFilterTeams = false;
+    myExpertsSearchQuery = '';
+    dailyStationClaimed = false;
+
     experts = [
+      // ======= 1:1 还原 WorkBuddy 截图 2 & 3 的全部明星专家卡片 =======
       ExpertItem(
+        id: 'wb_dev_sr',
+        name: '高级开发工程师',
+        desc: '10年以上全栈经验，精通多种语言和框架架构设计与疑难排错。',
+        scope: '代码仓库与技术文档',
+        category: '技术工程',
+        tags: ['全栈开发', '架构设计', '代码质量'],
+        heatText: '2889.06w',
+        heatScore: 2889.06,
+        createdOrder: 20,
+        avatarBg: const Color(0xFFFDE68A),
+        avatarEmoji: '👨‍💻',
+        enabled: true,
+      ),
+      ExpertItem(
+        id: 'wb_fullstack',
+        name: '全栈开发专家',
+        desc: '全栈开发专家，精通前后端架构与接口集成，快速交付可用原型。',
+        scope: '项目工作区资料',
+        category: '技术工程',
+        tags: ['全栈开发', '后端架构', '接口集成'],
+        heatText: '346.6w',
+        heatScore: 346.6,
+        createdOrder: 19,
+        avatarBg: const Color(0xFFDBEAFE),
+        avatarEmoji: '🧑‍💻',
+        enabled: false,
+      ),
+      ExpertItem(
+        id: 'wb_sr_fullstack',
+        name: '资深全栈开发工程师',
+        desc: '精通全栈开发全生命周期：需求、架构、编码、测试与部署运维。',
+        scope: '研发文档与部署配置',
+        category: '技术工程',
+        tags: ['后端开发', '前端开发', '部署运维'],
+        heatText: '239.71w',
+        heatScore: 239.71,
+        createdOrder: 18,
+        avatarBg: const Color(0xFFE0E7FF),
+        avatarEmoji: '🚀',
+        enabled: false,
+      ),
+      ExpertItem(
+        id: 'wb_ppt',
+        name: 'PPT视觉美化师',
+        desc: '重构现有PPT、PDF或页面截图，完成高颜值商业汇报排版美化。',
+        scope: '仅限选定演示文档',
+        category: '产品设计',
+        tags: ['美图设计室', 'PPT美化', '视觉排版'],
+        heatText: '66.5w',
+        heatScore: 66.5,
+        createdOrder: 22,
+        avatarBg: const Color(0xFFDCFCE7),
+        avatarEmoji: '🎨',
+        enabled: true,
+      ),
+      ExpertItem(
+        id: 'wb_weapp',
+        name: '微信小程序开发专家',
+        desc: '精通微信小程序原生开发框架与微信生态云开发全流程落地。',
+        scope: '小程序项目与云函数',
+        category: '腾讯专家',
+        tags: ['小程序开发', '微信生态', '云开发'],
+        heatText: '219.78w',
+        heatScore: 219.78,
+        createdOrder: 21,
+        avatarBg: const Color(0xFFD1FAE5),
+        avatarEmoji: '🟢',
+        enabled: false,
+      ),
+      ExpertItem(
+        id: 'wb_godot',
+        name: 'Godot游戏脚本工程师',
+        desc: '精通 GDScript 2.0 和 Godot 4 节点架构与游戏核心交互逻辑实现。',
+        scope: '游戏脚本与资源目录',
+        category: '游戏空间',
+        tags: ['脚本工程', '游戏逻辑', 'GDScript'],
+        heatText: '143.23w',
+        heatScore: 143.23,
+        createdOrder: 17,
+        avatarBg: const Color(0xFFEDE9FE),
+        avatarEmoji: '🎮',
+        enabled: false,
+      ),
+      ExpertItem(
+        id: 'wb_research',
+        name: '专业研报底稿助手',
+        desc: '投研、可研、在线调研都可依靠 AI 自动交叉核验数据出处并成稿。',
+        scope: '公开财报与资料库文档',
+        category: '金融投资',
+        tags: ['投资研究', '技术可研', '调研取证'],
+        heatText: '102.2w',
+        heatScore: 102.2,
+        createdOrder: 23,
+        avatarBg: const Color(0xFFDBEAFE),
+        avatarEmoji: '📊',
+        enabled: true,
+      ),
+      ExpertItem(
+        id: 'wb_python',
+        name: 'Python 全栈工程师',
+        desc: '开发 Python 后端、数据分析、AI 工程化流水线与自动化脚本。',
+        scope: '数据表与云端沙盒环境',
+        category: '数据智能',
+        tags: ['后端开发', '数据与AI工程', '自动化与爬虫'],
+        heatText: '129.92w',
+        heatScore: 129.92,
+        createdOrder: 16,
+        avatarBg: const Color(0xFFFEF3C7),
+        avatarEmoji: '🐍',
+        enabled: false,
+      ),
+      ExpertItem(
+        id: 'wb_course',
+        name: '教学课件设计师',
+        desc: '把教案、教材、课程大纲或知识点整理转换为结构清晰的互动课件。',
+        scope: '学习资料与读书笔记',
+        category: '教育学习',
+        tags: ['美图设计室', '教学课件', '教案转换'],
+        heatText: '15.6w',
+        heatScore: 15.6,
+        createdOrder: 24,
+        avatarBg: const Color(0xFFFFEDD5),
+        avatarEmoji: '📚',
+        enabled: false,
+      ),
+      ExpertItem(
+        id: 'wb_ecom',
+        name: '中国电商运营专家',
+        desc: '精通天猫、京东、抖音与小红书选品测款、转化率归因与大促节奏。',
+        scope: '店铺数据与商品比价库',
+        category: '营销增长',
+        tags: ['电商运营', '转化漏斗', '选品策划'],
+        heatText: '88.4w',
+        heatScore: 88.4,
+        createdOrder: 15,
+        avatarBg: const Color(0xFFF3E8FF),
+        avatarEmoji: '🛍️',
+        enabled: false,
+      ),
+      ExpertItem(
+        id: 'wb_wechat_mp',
+        name: '微信公众号运营专家',
+        desc: '选题策划、标题打磨、读者留存分析与高传播度深度图文排版。',
+        scope: '内容草稿与收藏文章库',
+        category: '内容创作',
+        tags: ['公众号排版', '爆款选题', '新媒体增长'],
+        heatText: '74.1w',
+        heatScore: 74.1,
+        createdOrder: 14,
+        avatarBg: const Color(0xFFDCFCE7),
+        avatarEmoji: '✍️',
+        enabled: false,
+      ),
+      ExpertItem(
+        id: 'wb_legal',
+        name: '资深合同法务专家',
+        desc: '审阅商业合作协议、劳务 Offer 条款与知识产权风险点逐条批注。',
+        scope: '仅限上传审阅的合同文件',
+        category: 'OPC·一人公司',
+        tags: ['合同审查', '合规风控', '条款排雷'],
+        heatText: '52.8w',
+        heatScore: 52.8,
+        createdOrder: 25,
+        avatarBg: const Color(0xFFE2E8F0),
+        avatarEmoji: '⚖️',
+        enabled: false,
+      ),
+
+      // ======= Samesoul 3.0 原生 9 位个人生活与空间常驻专家（全部保留！）=======
+      ExpertItem(
+        id: 'ss_coach',
         name: '面试与职业教练',
-        desc: '模拟面试、改简历、谈薪准备',
-        scope: '工作经历、职业目标、本空间资料',
+        desc: '模拟面试、改简历、留存归因追问演练与谈薪准备。',
+        scope: '工作经历、职业目标、求职空间资料',
+        category: '个人守护',
+        tags: ['模拟面试', '简历精修', '谈薪策略'],
+        heatText: '192.4w',
+        heatScore: 192.4,
+        createdOrder: 26,
+        avatarBg: const Color(0xFFDBEAFE),
+        avatarEmoji: '💼',
         enabled: true,
         spaceName: '求职',
       ),
       ExpertItem(
+        id: 'ss_health',
         name: '健康管家',
-        desc: '解读睡眠、运动与作息提醒（不做诊断）',
-        scope: '身体页',
+        desc: '解读睡眠、静息心率、HRV 与作息提醒（不做医疗诊断）。',
+        scope: '身体页（手表与系统健康）',
+        category: '个人守护',
+        tags: ['睡眠分析', 'HRV恢复', '作息守护'],
+        heatText: '165.0w',
+        heatScore: 165.0,
+        createdOrder: 13,
+        avatarBg: const Color(0xFFFEE2E2),
+        avatarEmoji: '❤️',
         enabled: true,
         spaceName: '减重与作息调整',
       ),
       ExpertItem(
+        id: 'ss_office',
         name: '办公助理',
-        desc: '纪要、周报、80% 邮件草稿、会前准备',
-        scope: '工作相关人与事',
+        desc: '随身声纹纪要、早晚报推进、80% 邮件回复草稿与会前准备。',
+        scope: '工作相关人与事、承诺账本',
+        category: '个人守护',
+        tags: ['声纹纪要', '预拟草稿', '承诺跟进'],
+        heatText: '210.5w',
+        heatScore: 210.5,
+        createdOrder: 12,
+        avatarBg: const Color(0xFFE0F2FE),
+        avatarEmoji: '📋',
         enabled: true,
       ),
       ExpertItem(
+        id: 'ss_bill',
         name: '账单管家',
-        desc: '订阅续费检查、还款日、月度消费小结',
+        desc: '订阅自动续费检查、异常扣款识别、水电物业与月度消费小结。',
         scope: '消费与账单相关',
+        category: '个人守护',
+        tags: ['订阅巡检', '账单归因', '异常提醒'],
+        heatText: '94.3w',
+        heatScore: 94.3,
+        createdOrder: 11,
+        avatarBg: const Color(0xFFFEF9C3),
+        avatarEmoji: '💳',
         enabled: true,
       ),
       ExpertItem(
+        id: 'ss_travel',
         name: '行程管家',
-        desc: '低价机票盯盘、出发检查、航班变更监控',
-        scope: '行程与出行偏好',
+        desc: '云端沙盒低价机票盯盘、出发前清单核对与航班延误替代方案。',
+        scope: '行程订单与出行偏好',
+        category: '全球发展',
+        tags: ['低价盯盘', '转机时间线', '出发检查'],
+        heatText: '118.0w',
+        heatScore: 118.0,
+        createdOrder: 10,
+        avatarBg: const Color(0xFFE0E7FF),
+        avatarEmoji: '✈️',
         enabled: true,
       ),
       ExpertItem(
-        name: '学习陪练',
-        desc: '备考计划、概念通俗讲解、外语错题练习',
-        scope: '学习目标与进度',
-        enabled: false,
-      ),
-      ExpertItem(
+        id: 'ss_family',
         name: '家庭管家',
-        desc: '父母复诊用药、猫咪酥酥疫苗驱虫、纪念日',
+        desc: '父母复诊用药、忌口偏好（免辣）、猫咪酥酥疫苗驱虫与生日准备。',
         scope: '家人各自授权的范围',
+        category: '个人守护',
+        tags: ['家人关怀', '宠物健康', '纪念日'],
+        heatText: '83.7w',
+        heatScore: 83.7,
+        createdOrder: 9,
+        avatarBg: const Color(0xFFFFEDD5),
+        avatarEmoji: '🏡',
         enabled: true,
       ),
       ExpertItem(
-        name: '倾听者',
-        desc: '情绪低落或压力大时陪你说说话',
-        scope: '近况与情绪变化',
+        id: 'ss_study',
+        name: '学习陪练',
+        desc: '备考倒排计划、概念类比通俗讲解与外语高频错题语境练习。',
+        scope: '学习目标与进度',
+        category: '教育学习',
+        tags: ['倒排复习', '概念拆解', '口语陪练'],
+        heatText: '61.2w',
+        heatScore: 61.2,
+        createdOrder: 8,
+        avatarBg: const Color(0xFFF3E8FF),
+        avatarEmoji: '🎓',
         enabled: false,
       ),
       ExpertItem(
+        id: 'ss_listen',
+        name: '倾听者',
+        desc: '情绪低落、焦虑或压力大时温和倾听，绝不说教评判。',
+        scope: '近况与情绪变化',
+        category: '个人守护',
+        tags: ['温和陪伴', '压力疏导', '夜间安抚'],
+        heatText: '77.9w',
+        heatScore: 77.9,
+        createdOrder: 7,
+        avatarBg: const Color(0xFFFCE7F3),
+        avatarEmoji: '🌙',
+        enabled: false,
+      ),
+      ExpertItem(
+        id: 'ss_writer',
         name: '写作编辑',
-        desc: '每日凌晨整理个人档案 Wiki 与日/周/月/年报',
+        desc: '每日凌晨整理个人档案 Wiki，生成逐句可溯源的日/周/月/年报。',
         scope: '纪实记忆档案',
+        category: '内容创作',
+        tags: ['档案维护', '纪实复盘', '文风定制'],
+        heatText: '134.5w',
+        heatScore: 134.5,
+        createdOrder: 6,
+        avatarBg: const Color(0xFFCCFBF1),
+        avatarEmoji: '🖋️',
         enabled: true,
+      ),
+
+      // ======= 专家团（对齐 WorkBuddy「专家 | 专家团」双栏！）=======
+      ExpertItem(
+        id: 'team_content',
+        name: '内容创作专家团',
+        desc: '由选题策划 + 深度撰稿 + 视觉排版 3 位专家协同，一键产出多平台成稿。',
+        scope: '内容选题与资料库',
+        category: '内容创作',
+        tags: ['3人专家团', '多平台分发', '选题到成稿'],
+        heatText: '312.4w',
+        heatScore: 312.4,
+        createdOrder: 27,
+        avatarBg: const Color(0xFFDCFCE7),
+        avatarEmoji: '👥',
+        enabled: true,
+        isTeam: true,
+      ),
+      ExpertItem(
+        id: 'team_stock',
+        name: '腾讯自选股股票投研专家团',
+        desc: '宏观策略 + 财报拆解 + 风险控制多智能体交叉辩论，输出一页投研底稿。',
+        scope: '公开市场数据与关注列表',
+        category: '金融投资',
+        tags: ['腾讯专家团', '财报深潜', '多空辩证'],
+        heatText: '428.9w',
+        heatScore: 428.9,
+        createdOrder: 28,
+        avatarBg: const Color(0xFFDBEAFE),
+        avatarEmoji: '🏦',
+        enabled: false,
+        isTeam: true,
+      ),
+      ExpertItem(
+        id: 'team_trade',
+        name: '交易分析团队',
+        desc: '盯住持仓异动、行业板块轮动与重大公告日历，严控单一资产暴露风险。',
+        scope: '持仓观察清单',
+        category: '金融投资',
+        tags: ['异动监控', '组合归因', '风控预警'],
+        heatText: '189.2w',
+        heatScore: 189.2,
+        createdOrder: 25,
+        avatarBg: const Color(0xFFE0E7FF),
+        avatarEmoji: '📈',
+        enabled: false,
+        isTeam: true,
+      ),
+      ExpertItem(
+        id: 'team_legal_tax',
+        name: '财税合规专家团',
+        desc: '针对一人公司 (OPC) 与自由职业者提供合同法务 + 发票税务合规联审。',
+        scope: '合同与票据文件夹',
+        category: 'OPC·一人公司',
+        tags: ['法税联审', '一人公司', '合规节税'],
+        heatText: '95.6w',
+        heatScore: 95.6,
+        createdOrder: 24,
+        avatarBg: const Color(0xFFF1F5F9),
+        avatarEmoji: '🛡️',
+        enabled: false,
+        isTeam: true,
+      ),
+      ExpertItem(
+        id: 'team_job_sprint',
+        name: 'AI 产品求职冲刺专家团',
+        desc: '行业调研员 + 面试架构官 + 谈薪顾问三人接力，全流程护航拿到心仪 Offer。',
+        scope: '求职空间与个人简历',
+        category: '产品设计',
+        tags: ['岗位背调', '压力面演练', 'Offer比选'],
+        heatText: '156.0w',
+        heatScore: 156.0,
+        createdOrder: 29,
+        avatarBg: const Color(0xFFFEF3C7),
+        avatarEmoji: '🎯',
+        enabled: true,
+        isTeam: true,
+        spaceName: '求职',
       ),
     ];
 
@@ -2906,6 +3331,113 @@ class SamesoulAppState extends ChangeNotifier {
   void toggleExpert(int index) {
     experts[index].enabled = !experts[index].enabled;
     notifyListeners();
+  }
+
+  void toggleExpertById(String id) {
+    for (final e in experts) {
+      if (e.id == id) {
+        e.enabled = !e.enabled;
+        if (e.enabled) intimacyScore += 5;
+      }
+    }
+    notifyListeners();
+  }
+
+  void setCapabilityHubTab(int tab) {
+    capabilityHubTab = tab;
+    notifyListeners();
+  }
+
+  void setShowExpertTeams(bool teams) {
+    showExpertTeams = teams;
+    notifyListeners();
+  }
+
+  void setExpertSortBy(String sortKey) {
+    expertSortBy = sortKey;
+    notifyListeners();
+  }
+
+  void setExpertCategory(String cat) {
+    selectedExpertCategory = cat;
+    notifyListeners();
+  }
+
+  void setExpertSearch(String q) {
+    expertSearchQuery = q;
+    notifyListeners();
+  }
+
+  void setMyExpertsPurchasedTab(bool purchased) {
+    myExpertsShowPurchased = purchased;
+    notifyListeners();
+  }
+
+  void setMyExpertsFilterTeams(bool teams) {
+    myExpertsFilterTeams = teams;
+    notifyListeners();
+  }
+
+  void setMyExpertsSearch(String q) {
+    myExpertsSearchQuery = q;
+    notifyListeners();
+  }
+
+  void createCustomExpert({
+    required String name,
+    required String desc,
+    required String category,
+    required List<String> tags,
+    required String scope,
+    required bool isTeam,
+  }) {
+    final cleanName = name.trim().isEmpty ? (isTeam ? '自建产品增长专家团' : '专属竞品拆解专家') : name.trim();
+    experts.insert(
+      0,
+      ExpertItem(
+        id: 'my_exp_${DateTime.now().millisecondsSinceEpoch}',
+        name: cleanName,
+        desc: desc.trim().isEmpty ? '围绕特定业务场景定制的专属 Agent 专家，严格遵守最小记忆可见边界。' : desc.trim(),
+        scope: scope.trim().isEmpty ? '仅限授权空间与当前对话资料' : scope.trim(),
+        category: category,
+        tags: tags.isEmpty ? ['自定义专家', '记忆隔离', category] : tags,
+        heatText: '刚刚创建',
+        heatScore: 1.0,
+        createdOrder: 999,
+        avatarBg: const Color(0xFFDBEAFE),
+        avatarEmoji: isTeam ? '🚀' : '✨',
+        enabled: true,
+        isTeam: isTeam,
+        isCreatedByMe: true,
+        isPublished: false,
+      ),
+    );
+    myExpertsShowPurchased = false;
+    myExpertsFilterTeams = isTeam;
+    intimacyScore += 15;
+    notifyListeners();
+  }
+
+  int publishMyExperts() {
+    int count = 0;
+    for (final e in experts) {
+      if (e.isCreatedByMe && !e.isPublished) {
+        e.isPublished = true;
+        e.heatText = '新上架 · 1.2k';
+        count++;
+      }
+    }
+    if (count > 0) intimacyScore += 20;
+    notifyListeners();
+    return count;
+  }
+
+  bool claimDailyStationPoints() {
+    if (dailyStationClaimed) return false;
+    dailyStationClaimed = true;
+    intimacyScore += 100;
+    notifyListeners();
+    return true;
   }
 
   void toggleSkillAuthorized(String id) {

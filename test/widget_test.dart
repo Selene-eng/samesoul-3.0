@@ -45,6 +45,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('连接应用'), findsOneWidget);
     expect(find.text('连接聊天工具'), findsOneWidget);
-    expect(find.textContaining('能力中心'), findsOneWidget);
+    expect(find.text('专家 · 技能 · 连接器'), findsOneWidget);
   });
 }

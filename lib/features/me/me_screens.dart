@@ -129,12 +129,97 @@ class MeTab extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 10),
+
+          // 2.5 对齐 WorkBuddy 左下角「Buddy加油站」：小同加油站 · 每日可领 100 积分
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.88),
+              borderRadius: BorderRadius.circular(SamesoulRadius.md),
+              border: Border.all(color: Colors.white, width: 1.2),
+              boxShadow: SamesoulShadow.card,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${state.agentName}加油站', style: SamesoulText.rowTitle),
+                      const SizedBox(height: 3),
+                      RichText(
+                        text: TextSpan(
+                          style: const TextStyle(fontSize: 12.5, color: SamesoulColors.secondaryInk),
+                          children: [
+                            const TextSpan(text: '每日可领 '),
+                            TextSpan(
+                              text: '100',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: state.dailyStationClaimed ? SamesoulColors.mutedInk : const Color(0xFF16A34A),
+                              ),
+                            ),
+                            const TextSpan(text: ' 积分（用于聘用专家团与沙盒加速）'),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                GestureDetector(
+                  onTap: () {
+                    final ok = state.claimDailyStationPoints();
+                    showSamesoulToast(
+                      context,
+                      ok ? '🎉 领取成功！亲密度积分 +100' : '今日 100 积分已领取，明天再来吧',
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: state.dailyStationClaimed ? const Color(0xFFE5E7EB) : const Color(0xFF181B20),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      state.dailyStationClaimed ? '今日已领' : '立即领取',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: state.dailyStationClaimed ? SamesoulColors.mutedInk : Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 16),
 
-          // 3. 设备、连接应用、聊天工具、能力中心、提醒规则（1:1 补齐独立《设备》入口！）
-          const SamesoulSectionLabel('设备连接与能力扩展'),
+          // 3. 设备、专家·技能·连接器、连接应用、聊天工具、提醒规则
+          const SamesoulSectionLabel('设备连接与专家生态'),
           SamesoulGroupedList(
             children: [
+              SamesoulRow(
+                leading: const Icon(Icons.hub_outlined, color: Color(0xFF9333EA)),
+                title: '专家 · 技能 · 连接器',
+                subtitle: '对齐 WorkBuddy 生态：${state.experts.length} 位专家与专家团 · 我的专家自建上架 · Skills',
+                onTap: () {
+                  state.setCapabilityHubTab(0);
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const SkillsMarketScreen()),
+                  );
+                },
+              ),
+              SamesoulRow(
+                leading: const Icon(Icons.badge_outlined, color: Color(0xFF2563EB)),
+                title: '我的专家（创建 & 上架）',
+                subtitle: '管理我创建的专家/专家团，以及已聘用的常驻专家',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const MyExpertsScreen()),
+                ),
+              ),
               SamesoulRow(
                 leading: const Icon(Icons.devices_rounded, color: SamesoulColors.ink),
                 title: '设备',
@@ -157,14 +242,6 @@ class MeTab extends StatelessWidget {
                 subtitle: '在微信、Telegram、Slack、Discord 中使用 ${state.agentName}',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const ChatChannelsScreen()),
-                ),
-              ),
-              SamesoulRow(
-                leading: const Icon(Icons.extension_outlined, color: Color(0xFF9333EA)),
-                title: '能力中心（专家与技能）',
-                subtitle: '管理 ${state.experts.length} 位专家与 ${state.skillsMarket.length} 项 Skills 技能',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const SkillsMarketScreen()),
                 ),
               ),
               SamesoulRow(
@@ -1522,7 +1599,7 @@ class ChatChannelsScreen extends StatelessWidget {
   }
 }
 
-/// 二级页：能力中心（9 位专家总控台 + 技能市场 Skills）
+/// 二级页：1:1 对齐 WorkBuddy《专家 · 技能 · 连接器》三合一广场（含 4 大专题横滑卡、专家/专家团切换、综合/最热/最新排序、14 类领域筛选、响应式卡片网格与「我的专家」入口）
 class SkillsMarketScreen extends StatelessWidget {
   const SkillsMarketScreen({super.key});
 
@@ -1576,118 +1653,1213 @@ class SkillsMarketScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = SamesoulScope.of(context);
+    final hubTab = state.capabilityHubTab;
+
     return SamesoulGradientScaffold(
+      maxWidth: 980,
       appBar: AppBar(
-        title: const Text('技能与专家', style: SamesoulText.sectionHeader),
+        titleSpacing: 4,
+        title: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _WorkBuddyTopNavTab(
+                icon: Icons.sentiment_satisfied_alt_rounded,
+                label: '专家',
+                selected: hubTab == 0,
+                onTap: () => state.setCapabilityHubTab(0),
+              ),
+              const SizedBox(width: 16),
+              _WorkBuddyTopNavTab(
+                icon: Icons.auto_fix_high_rounded,
+                label: '技能',
+                selected: hubTab == 1,
+                onTap: () => state.setCapabilityHubTab(1),
+              ),
+              const SizedBox(width: 16),
+              _WorkBuddyTopNavTab(
+                icon: Icons.link_rounded,
+                label: '连接器',
+                selected: hubTab == 2,
+                onTap: () => state.setCapabilityHubTab(2),
+              ),
+            ],
+          ),
+        ),
         actions: [
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.add_rounded, size: 24),
-            onSelected: (v) => _openCreateSkillModal(context, state, isCommunity: v == 'community'),
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'create',
-                child: Row(
+          if (hubTab == 0)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: GestureDetector(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const MyExpertsScreen()),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: const Color(0xFFD8DCE3)),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.assignment_ind_outlined, size: 16, color: SamesoulColors.ink),
+                      SizedBox(width: 5),
+                      Text('我的专家', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: SamesoulColors.ink)),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else if (hubTab == 1)
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.add_rounded, size: 24),
+              onSelected: (v) => _openCreateSkillModal(context, state, isCommunity: v == 'community'),
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'create',
+                  child: Row(
+                    children: [
+                      Icon(Icons.edit_note_rounded, size: 20),
+                      SizedBox(width: 10),
+                      Text('创建你的技能'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'community',
+                  child: Row(
+                    children: [
+                      Icon(Icons.download_for_offline_outlined, size: 20),
+                      SizedBox(width: 10),
+                      Text('安装社区技能'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+      body: switch (hubTab) {
+        0 => _WorkBuddyExpertPlazaView(state: state),
+        1 => _WorkBuddySkillsTabView(state: state),
+        _ => _WorkBuddyConnectorsInlineView(state: state),
+      },
+    );
+  }
+}
+
+class _WorkBuddyTopNavTab extends StatelessWidget {
+  const _WorkBuddyTopNavTab({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? SamesoulColors.ink : SamesoulColors.mutedInk;
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 19, color: color),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 16.5,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// WorkBuddy「专家」广场主视图（1:1 复刻截图 2 & 3：4 张专题卡 + 专家/专家团 + 综合/最热/最新 + 14 类胶囊 + 响应式专家网格）
+class _WorkBuddyExpertPlazaView extends StatelessWidget {
+  const _WorkBuddyExpertPlazaView({required this.state});
+  final SamesoulAppState state;
+
+  void _openExpertDetailSheet(BuildContext context, ExpertItem exp) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: SamesoulColors.solidSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(SamesoulRadius.lg)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: exp.avatarBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(exp.avatarEmoji, style: const TextStyle(fontSize: 24)),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(child: Text(exp.name, style: SamesoulText.cardTitle)),
+                          const SizedBox(width: 6),
+                          SamesoulBadge.blue(exp.isTeam ? '专家团' : exp.category),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text('⚡ 热度 ${exp.heatText} · 🔒 记忆范围：${exp.scope}', style: SamesoulText.rowSubtitle),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(exp.desc, style: SamesoulText.body),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final t in exp.tags)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF3F4F6),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(t, style: const TextStyle(fontSize: 11.5, color: SamesoulColors.secondaryInk)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: SamesoulButton(
+                    label: exp.enabled ? '✓ 已聘用（点击停用）' : '+ 立即聘用加入我的专家',
+                    primary: !exp.enabled,
+                    onTap: () {
+                      state.toggleExpertById(exp.id);
+                      Navigator.pop(ctx);
+                      showSamesoulToast(
+                        context,
+                        exp.enabled ? '已聘用「${exp.name}」，可在《我的专家 → 我购买的》查看' : '已停用「${exp.name}」',
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SamesoulButton(
+                  label: '派活对话',
+                  onTap: () {
+                    if (!exp.enabled) state.toggleExpertById(exp.id);
+                    Navigator.pop(ctx);
+                    Navigator.pop(context);
+                    state.setTab(0);
+                    state.sendChatMessage('请调度「${exp.name}」帮我分析当前任务并给出执行方案');
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = state.expertSearchQuery.trim().toLowerCase();
+    final filtered = state.experts.where((e) {
+      if (e.isTeam != state.showExpertTeams) return false;
+      if (state.selectedExpertCategory != '全部' && e.category != state.selectedExpertCategory) return false;
+      if (q.isNotEmpty) {
+        return e.name.toLowerCase().contains(q) ||
+            e.desc.toLowerCase().contains(q) ||
+            e.tags.any((t) => t.toLowerCase().contains(q));
+      }
+      return true;
+    }).toList();
+
+    if (state.expertSortBy == 'hottest') {
+      filtered.sort((a, b) => b.heatScore.compareTo(a.heatScore));
+    } else if (state.expertSortBy == 'newest') {
+      filtered.sort((a, b) => b.createdOrder.compareTo(a.createdOrder));
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 6, 18, 28),
+      children: [
+        // 1. 搜索框（复刻右上「🔍 搜索专家」）
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFE5E7EB)),
+          ),
+          child: TextField(
+            onChanged: state.setExpertSearch,
+            decoration: const InputDecoration(
+              icon: Icon(Icons.search_rounded, size: 18, color: SamesoulColors.mutedInk),
+              hintText: '搜索专家、专家团或擅长标签（如：全栈、PPT、研报、面试）...',
+              hintStyle: TextStyle(fontSize: 13, color: SamesoulColors.mutedInk),
+              border: InputBorder.none,
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(vertical: 10),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 2. 顶部 4 大精选专题横滑卡片（电商运营 / 内容创作 / 投资分析 / 法律咨询）
+        SizedBox(
+          height: 188,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: SamesoulAppState.expertTopicBanners.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            itemBuilder: (context, idx) {
+              final banner = SamesoulAppState.expertTopicBanners[idx];
+              return GestureDetector(
+                onTap: () {
+                  final hasTeam = banner.subItems.any((s) => s.contains('团') || s.contains('队'));
+                  state.setShowExpertTeams(false);
+                  state.setExpertCategory(banner.categoryTarget);
+                  showSamesoulToast(
+                    context,
+                    '已筛选「${banner.title}」专题${hasTeam ? "（切至专家团可看团队）" : ""}',
+                  );
+                },
+                child: Container(
+                  width: 216,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.95),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFEAECEF)),
+                    boxShadow: SamesoulShadow.card,
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 顶部渐变头图
+                      Container(
+                        height: 68,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: banner.topGradient,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              banner.title,
+                              style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: SamesoulColors.ink),
+                            ),
+                            Text(banner.emoji, style: const TextStyle(fontSize: 30)),
+                          ],
+                        ),
+                      ),
+                      // 下半部 3 条精选子项
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (final sub in banner.subItems)
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        sub,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 12.5, color: Color(0xFF4B5563)),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    const Icon(Icons.chevron_right_rounded, size: 14, color: SamesoulColors.mutedInk),
+                                  ],
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 18),
+
+        // 3. 中部栏：左侧「专家 | 专家团」，右侧「综合 | 最热 | 最新」
+        Row(
+          children: [
+            GestureDetector(
+              onTap: () => state.setShowExpertTeams(false),
+              child: Text(
+                '专家',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: !state.showExpertTeams ? FontWeight.w800 : FontWeight.w500,
+                  color: !state.showExpertTeams ? SamesoulColors.ink : SamesoulColors.mutedInk,
+                ),
+              ),
+            ),
+            const SizedBox(width: 16),
+            GestureDetector(
+              onTap: () => state.setShowExpertTeams(true),
+              child: Text(
+                '专家团',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: state.showExpertTeams ? FontWeight.w800 : FontWeight.w500,
+                  color: state.showExpertTeams ? SamesoulColors.ink : SamesoulColors.mutedInk,
+                ),
+              ),
+            ),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.all(2.5),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF1F5),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (key, label) in [
+                    ('comprehensive', '综合'),
+                    ('hottest', '最热'),
+                    ('newest', '最新'),
+                  ])
+                    GestureDetector(
+                      onTap: () => state.setExpertSortBy(key),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+                        decoration: BoxDecoration(
+                          color: state.expertSortBy == key ? Colors.white : Colors.transparent,
+                          borderRadius: BorderRadius.circular(6),
+                          boxShadow: state.expertSortBy == key
+                              ? const [BoxShadow(color: Color(0x0D000000), blurRadius: 3)]
+                              : null,
+                        ),
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: state.expertSortBy == key ? FontWeight.w700 : FontWeight.w500,
+                            color: state.expertSortBy == key ? SamesoulColors.ink : SamesoulColors.secondaryInk,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        // 4. 14 类横向领域胶囊条（全部 · 个人守护 · OPC·一人公司 · 腾讯专家 · 产品设计 · 技术工程...）
+        SizedBox(
+          height: 32,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: SamesoulAppState.expertCategories.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 6),
+            itemBuilder: (context, idx) {
+              final cat = SamesoulAppState.expertCategories[idx];
+              final selected = state.selectedExpertCategory == cat;
+              return GestureDetector(
+                onTap: () => state.setExpertCategory(cat),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: selected ? Colors.white : Colors.transparent,
+                    borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+                    border: selected ? Border.all(color: const Color(0xFFE5E7EB)) : null,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    cat,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? SamesoulColors.ink : SamesoulColors.secondaryInk,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 5. 响应式专家卡片网格（窄屏单列，中屏双列，宽屏三列，1:1 还原 WorkBuddy 卡片视觉）
+        if (filtered.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 40),
+            child: Column(
+              children: [
+                const Text('该分类下暂无匹配项', style: SamesoulText.rowSubtitle),
+                const SizedBox(height: 10),
+                SamesoulButton(
+                  label: '查看全部',
+                  onTap: () {
+                    state.setExpertCategory('全部');
+                    state.setExpertSearch('');
+                  },
+                ),
+              ],
+            ),
+          )
+        else
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final cols = constraints.maxWidth >= 820
+                  ? 3
+                  : constraints.maxWidth >= 540
+                      ? 2
+                      : 1;
+              final spacing = 12.0;
+              final itemWidth = (constraints.maxWidth - spacing * (cols - 1)) / cols;
+
+              return Wrap(
+                spacing: spacing,
+                runSpacing: spacing,
+                children: [
+                  for (final exp in filtered)
+                    SizedBox(
+                      width: itemWidth,
+                      child: _WorkBuddyExpertCard(
+                        exp: exp,
+                        onTap: () => _openExpertDetailSheet(context, exp),
+                        onToggle: () {
+                          state.toggleExpertById(exp.id);
+                          showSamesoulToast(
+                            context,
+                            exp.enabled ? '已聘用「${exp.name}」' : '已取消聘用「${exp.name}」',
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+      ],
+    );
+  }
+}
+
+class _WorkBuddyExpertCard extends StatelessWidget {
+  const _WorkBuddyExpertCard({
+    required this.exp,
+    required this.onTap,
+    required this.onToggle,
+  });
+
+  final ExpertItem exp;
+  final VoidCallback onTap;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.95),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFECEEF2)),
+          boxShadow: SamesoulShadow.card,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: exp.avatarBg,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(exp.avatarEmoji, style: const TextStyle(fontSize: 22)),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              exp.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: SamesoulColors.ink),
+                            ),
+                          ),
+                          if (exp.spaceName != null)
+                            SamesoulBadge.blue(exp.spaceName!)
+                          else if (exp.isPublished)
+                            const SamesoulBadge.ok('已上架'),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        exp.desc,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, color: SamesoulColors.secondaryInk),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 11),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final t in exp.tags.take(3))
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF3F4F6),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      t,
+                      style: const TextStyle(fontSize: 11, color: Color(0xFF6B7280), fontWeight: FontWeight.w500),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 11),
+            Row(
+              children: [
+                const Icon(Icons.bolt_rounded, size: 15, color: SamesoulColors.mutedInk),
+                const SizedBox(width: 2),
+                Text(
+                  exp.heatText,
+                  style: const TextStyle(fontSize: 12, color: SamesoulColors.mutedInk, fontWeight: FontWeight.w600),
+                ),
+                const Spacer(),
+                GestureDetector(
+                  onTap: onToggle,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: exp.enabled ? SamesoulColors.okBg : const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+                    ),
+                    child: Text(
+                      exp.enabled ? '已启用' : '+ 聘用',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: exp.enabled ? SamesoulColors.memoryGreen : SamesoulColors.ink,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// WorkBuddy「技能」子视图
+class _WorkBuddySkillsTabView extends StatelessWidget {
+  const _WorkBuddySkillsTabView({required this.state});
+  final SamesoulAppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
+      children: [
+        const Text('给你的助理提供特定领域知识和工作流（每个技能均受🔒记忆可见范围限制）', style: SamesoulText.rowSubtitle),
+        const SizedBox(height: 14),
+        for (final sk in state.skillsMarket) ...[
+          SamesoulCard(
+            color: SamesoulColors.solidSurface.withValues(alpha: 0.92),
+            onTap: () {
+              state.toggleSkillAuthorized(sk.id);
+              showSamesoulToast(context, sk.authorized ? '已启用技能「${sk.slug}」' : '已停用技能「${sk.slug}」');
+            },
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(color: SamesoulColors.line),
+                  ),
+                  child: Icon(sk.icon, size: 21, color: sk.iconColor),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(child: Text(sk.slug, style: SamesoulText.rowTitle)),
+                          SamesoulSwitch(
+                            value: sk.authorized,
+                            onChanged: (_) => state.toggleSkillAuthorized(sk.id),
+                          ),
+                        ],
+                      ),
+                      Text(sk.title, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: SamesoulColors.ink)),
+                      const SizedBox(height: 3),
+                      Text(sk.triggerDesc, style: SamesoulText.rowSubtitle),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          Text(
+                            sk.isOfficial ? '官方' : '社区导入',
+                            style: const TextStyle(fontSize: 11.5, color: SamesoulColors.mutedInk, fontWeight: FontWeight.w600),
+                          ),
+                          if (!sk.authorized)
+                            const Text('未授权', style: TextStyle(fontSize: 11.5, color: SamesoulColors.danger, fontWeight: FontWeight.w700)),
+                          Text('🔒 可见：${sk.scopeLock}', style: const TextStyle(fontSize: 11.5, color: SamesoulColors.brand)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+}
+
+/// WorkBuddy「连接器」内嵌总览子视图（直接切换 本机·7 | 云端·68 | 其他设备·24）
+class _WorkBuddyConnectorsInlineView extends StatelessWidget {
+  const _WorkBuddyConnectorsInlineView({required this.state});
+  final SamesoulAppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = state.appConnectors.where((c) => c.tier == state.connectorTier).toList();
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 6, 18, 28),
+      children: [
+        Row(
+          children: [
+            _TierPill(
+              label: '本机 · ${state.localConnectorCount}',
+              selected: state.connectorTier == 'local',
+              onTap: () => state.setConnectorTier('local'),
+            ),
+            const SizedBox(width: 8),
+            _TierPill(
+              label: '云端 · ${state.cloudConnectorCount}',
+              selected: state.connectorTier == 'cloud',
+              onTap: () => state.setConnectorTier('cloud'),
+            ),
+            const SizedBox(width: 8),
+            _TierPill(
+              label: '其他设备 · ${state.deviceConnectorCount}',
+              selected: state.connectorTier == 'devices',
+              onTap: () => state.setConnectorTier('devices'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        SamesoulGroupedList(
+          children: [
+            for (final c in items)
+              Builder(
+                builder: (context) {
+                  final unlocked = state.isDeviceUnlocked(c);
+                  return SamesoulRow(
+                    leading: _ConnectorBrandIcon(entry: c),
+                    title: c.name,
+                    subtitle: c.subtitle,
+                    trailing: c.connected
+                        ? const SamesoulBadge.ok('已授权')
+                        : Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: unlocked ? const Color(0xFFE3EAF4) : const Color(0xFFE1E5EC),
+                              borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+                            ),
+                            child: Text(
+                              unlocked ? '连接' : '需先连接',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: unlocked ? const Color(0xFF2878E5) : const Color(0xFF9AA3B2),
+                              ),
+                            ),
+                          ),
+                    onTap: () {
+                      if (!unlocked && c.requiredDeviceId != null) {
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen()));
+                        showSamesoulToast(context, '请先连接对应设备即可解锁该连接器');
+                      } else {
+                        state.toggleAppConnector(c.id);
+                        showSamesoulToast(context, c.connected ? '已授权连接「${c.name}」' : '已断开「${c.name}」');
+                      }
+                    },
+                  );
+                },
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// 二级页：1:1 复刻 WorkBuddy 截图 1 红框《我的专家》（← 我的专家 + 搜索我创建的专家 + ↗ 去上架 + + 创建专家 + 专家 0 / 专家团 0 + 我创建的 / 我购买的）
+class MyExpertsScreen extends StatelessWidget {
+  const MyExpertsScreen({super.key});
+
+  void _openCreateExpertDialog(BuildContext context, SamesoulAppState state) {
+    final nameCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    final tagsCtrl = TextEditingController(text: '需求拆解, 竞品追踪, 数据归因');
+    final scopeCtrl = TextEditingController(text: '仅限当前授权空间与上传文档');
+    bool isTeam = state.myExpertsFilterTeams;
+    String category = '产品设计';
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: const Text('创建专属专家 / 专家团', style: SamesoulText.cardTitle),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Icon(Icons.edit_note_rounded, size: 20),
-                    SizedBox(width: 10),
-                    Text('创建你的技能'),
+                    ChoiceChip(
+                      label: const Text('单人专家'),
+                      selected: !isTeam,
+                      onSelected: (_) => setModalState(() => isTeam = false),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: const Text('多Agent专家团'),
+                      selected: isTeam,
+                      onSelected: (_) => setModalState(() => isTeam = true),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: InputDecoration(
+                    labelText: isTeam ? '专家团名称（例：出海增长三人团）' : '专家名称（例：AI产品竞品拆解师）',
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: descCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: '人设与擅长职责描述',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: tagsCtrl,
+                  decoration: const InputDecoration(
+                    labelText: '能力标签（逗号分隔）',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: scopeCtrl,
+                  decoration: const InputDecoration(
+                    labelText: '🔒 记忆可见范围锁（Samesoul 隐私保护）',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+            FilledButton(
+              onPressed: () {
+                final tagList = tagsCtrl.text
+                    .split(RegExp(r'[,，]'))
+                    .map((e) => e.trim())
+                    .where((e) => e.isNotEmpty)
+                    .toList();
+                state.createCustomExpert(
+                  name: nameCtrl.text,
+                  desc: descCtrl.text,
+                  category: category,
+                  tags: tagList,
+                  scope: scopeCtrl.text,
+                  isTeam: isTeam,
+                );
+                Navigator.pop(ctx);
+                showSamesoulToast(context, '创建成功！点击「↗ 去上架」即可发布至专家广场 · 亲密度 +15');
+              },
+              child: const Text('立即创建'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = SamesoulScope.of(context);
+    final sourcePool = state.experts.where((e) {
+      return state.myExpertsShowPurchased ? e.enabled : e.isCreatedByMe;
+    }).toList();
+
+    final q = state.myExpertsSearchQuery.trim().toLowerCase();
+    final searchedPool = q.isEmpty
+        ? sourcePool
+        : sourcePool.where((e) => e.name.toLowerCase().contains(q) || e.desc.toLowerCase().contains(q)).toList();
+
+    final singleCount = searchedPool.where((e) => !e.isTeam).length;
+    final teamCount = searchedPool.where((e) => e.isTeam).length;
+    final visibleList = searchedPool.where((e) => e.isTeam == state.myExpertsFilterTeams).toList();
+
+    return SamesoulGradientScaffold(
+      maxWidth: 960,
+      appBar: AppBar(
+        title: const Text('我的专家', style: SamesoulText.sectionHeader),
+        actions: [
+          // 复刻截图 1 红框右上角：「↗ 去上架」白底描边按钮 + 「+ 创建专家」纯黑按钮
+          GestureDetector(
+            onTap: () {
+              final count = state.publishMyExperts();
+              if (count > 0) {
+                showSamesoulToast(context, '🚀 已成功将 $count 位自建专家上架至专家广场 · 亲密度 +20');
+              } else {
+                showSamesoulToast(context, '请先点击右侧「+ 创建专家」，创建后即可一键上架分享');
+              }
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFD8DCE3)),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.north_east_rounded, size: 15, color: SamesoulColors.ink),
+                  SizedBox(width: 4),
+                  Text('去上架', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: SamesoulColors.ink)),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: GestureDetector(
+              onTap: () => _openCreateExpertDialog(context, state),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7.5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF181B20),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.add_rounded, size: 16, color: Colors.white),
+                    SizedBox(width: 4),
+                    Text('创建专家', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white)),
                   ],
                 ),
               ),
-              PopupMenuItem(
-                value: 'community',
+            ),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(18, 6, 18, 28),
+        children: [
+          // 搜索框：「🔍 搜索我创建的专家」
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE5E7EB)),
+            ),
+            child: TextField(
+              onChanged: state.setMyExpertsSearch,
+              decoration: InputDecoration(
+                icon: const Icon(Icons.search_rounded, size: 18, color: SamesoulColors.mutedInk),
+                hintText: state.myExpertsShowPurchased ? '搜索我已购买 / 聘用的专家...' : '搜索我创建的专家...',
+                hintStyle: const TextStyle(fontSize: 13, color: SamesoulColors.mutedInk),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // 二级状态栏（1:1 复刻截图 1：左侧 `专家 0  专家团 0` + 右侧 `我创建的 | 我购买的`）
+          Row(
+            children: [
+              _CountTabButton(
+                label: '专家',
+                count: singleCount,
+                selected: !state.myExpertsFilterTeams,
+                onTap: () => state.setMyExpertsFilterTeams(false),
+              ),
+              const SizedBox(width: 16),
+              _CountTabButton(
+                label: '专家团',
+                count: teamCount,
+                selected: state.myExpertsFilterTeams,
+                onTap: () => state.setMyExpertsFilterTeams(true),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.all(2.5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF1F5),
+                  borderRadius: BorderRadius.circular(8),
+                ),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.download_for_offline_outlined, size: 20),
-                    SizedBox(width: 10),
-                    Text('安装社区技能'),
+                    GestureDetector(
+                      onTap: () => state.setMyExpertsPurchasedTab(false),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: !state.myExpertsShowPurchased ? Colors.white : Colors.transparent,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '我创建的',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: !state.myExpertsShowPurchased ? FontWeight.w700 : FontWeight.w500,
+                            color: !state.myExpertsShowPurchased ? SamesoulColors.ink : SamesoulColors.secondaryInk,
+                          ),
+                        ),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () => state.setMyExpertsPurchasedTab(true),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: state.myExpertsShowPurchased ? Colors.white : Colors.transparent,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '我购买的',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: state.myExpertsShowPurchased ? FontWeight.w700 : FontWeight.w500,
+                            color: state.myExpertsShowPurchased ? SamesoulColors.ink : SamesoulColors.secondaryInk,
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(width: 6),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
-        children: [
-          const Text('给你的助理提供特定领域知识和工作流（每个技能与专家均受🔒记忆可见范围限制）', style: SamesoulText.rowSubtitle),
-          const SizedBox(height: 16),
-          const SamesoulSectionLabel('技能 (Skills)'),
-          for (final sk in state.skillsMarket) ...[
-            SamesoulCard(
-              color: SamesoulColors.solidSurface.withValues(alpha: 0.88),
-              onTap: () {
-                state.toggleSkillAuthorized(sk.id);
-                showSamesoulToast(context, sk.authorized ? '已启用技能「${sk.slug}」' : '已停用技能「${sk.slug}」');
-              },
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(height: 18),
+
+          if (visibleList.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 64, horizontal: 20),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: Colors.white),
+              ),
+              child: Column(
                 children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(11),
-                      border: Border.all(color: SamesoulColors.line),
-                    ),
-                    child: Icon(sk.icon, size: 20, color: sk.iconColor),
+                  Icon(
+                    state.myExpertsFilterTeams ? Icons.groups_2_outlined : Icons.person_add_alt_1_outlined,
+                    size: 42,
+                    color: SamesoulColors.mutedInk,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(child: Text(sk.slug, style: SamesoulText.rowTitle)),
-                            SamesoulSwitch(
-                              value: sk.authorized,
-                              onChanged: (_) => state.toggleSkillAuthorized(sk.id),
-                            ),
-                          ],
-                        ),
-                        Text(sk.title, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: SamesoulColors.ink)),
-                        const SizedBox(height: 3),
-                        Text(sk.triggerDesc, style: SamesoulText.rowSubtitle),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            Text(
-                              sk.isOfficial ? '官方' : '社区导入',
-                              style: const TextStyle(fontSize: 11.5, color: SamesoulColors.mutedInk, fontWeight: FontWeight.w600),
-                            ),
-                            if (!sk.authorized)
-                              const Text('未授权', style: TextStyle(fontSize: 11.5, color: SamesoulColors.danger, fontWeight: FontWeight.w700)),
-                            Text('🔒 可见：${sk.scopeLock}', style: const TextStyle(fontSize: 11.5, color: SamesoulColors.brand)),
-                          ],
-                        ),
-                      ],
-                    ),
+                  const SizedBox(height: 12),
+                  Text(
+                    state.myExpertsShowPurchased
+                        ? '暂未聘用${state.myExpertsFilterTeams ? "专家团" : "专家"}'
+                        : '你还没有创建过专属${state.myExpertsFilterTeams ? "专家团" : "专家"}',
+                    style: SamesoulText.cardTitle,
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    '可以把你的工作流SOP封装为专属专家，挂载🔒记忆隔离锁，或上架到广场分享',
+                    textAlign: TextAlign.center,
+                    style: SamesoulText.rowSubtitle,
+                  ),
+                  const SizedBox(height: 16),
+                  SamesoulButton(
+                    label: state.myExpertsShowPurchased ? '去专家广场挑选' : '+ 立即创建第一个专家',
+                    primary: true,
+                    onTap: () {
+                      if (state.myExpertsShowPurchased) {
+                        Navigator.pop(context);
+                      } else {
+                        _openCreateExpertDialog(context, state);
+                      }
+                    },
                   ),
                 ],
               ),
+            )
+          else
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final cols = constraints.maxWidth >= 760 ? 2 : 1;
+                final spacing = 12.0;
+                final itemWidth = (constraints.maxWidth - spacing * (cols - 1)) / cols;
+                return Wrap(
+                  spacing: spacing,
+                  runSpacing: spacing,
+                  children: [
+                    for (final exp in visibleList)
+                      SizedBox(
+                        width: itemWidth,
+                        child: _WorkBuddyExpertCard(
+                          exp: exp,
+                          onTap: () {},
+                          onToggle: () {
+                            state.toggleExpertById(exp.id);
+                            showSamesoulToast(context, exp.enabled ? '已启用「${exp.name}」' : '已停用「${exp.name}」');
+                          },
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
-            const SizedBox(height: 10),
-          ],
-          const SizedBox(height: 14),
-          const SamesoulSectionLabel('9 位专家总控台（空间植入 & 全局常驻）'),
-          SamesoulGroupedList(
-            children: [
-              for (int i = 0; i < state.experts.length; i++)
-                SamesoulRow(
-                  title: state.experts[i].name,
-                  subtitle: '${state.experts[i].desc}\n🔒 可见：${state.experts[i].scope}${state.experts[i].spaceName != null ? " · 已植入「${state.experts[i].spaceName}」空间" : ""}',
-                  trailing: SamesoulSwitch(
-                    value: state.experts[i].enabled,
-                    onChanged: (_) => state.toggleExpert(i),
-                  ),
-                ),
-            ],
+        ],
+      ),
+    );
+  }
+}
+
+class _CountTabButton extends StatelessWidget {
+  const _CountTabButton({
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+              color: selected ? SamesoulColors.ink : SamesoulColors.mutedInk,
+            ),
+          ),
+          const SizedBox(width: 5),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 1.5),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF1F5),
+              borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+            ),
+            child: Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: selected ? SamesoulColors.ink : SamesoulColors.mutedInk,
+              ),
+            ),
           ),
         ],
       ),
