@@ -183,6 +183,51 @@ class MemoryTab extends StatelessWidget {
     );
   }
 
+  void _openCreateRootFolderModal(BuildContext context, SamesoulAppState state) {
+    final nameCtrl = TextEditingController();
+    final subCtrl = TextEditingController(text: '自定义记忆文件夹');
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('新建记忆文件夹', style: SamesoulText.cardTitle),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: '文件夹名称（例：projects · 项目复盘）',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: subCtrl,
+              decoration: const InputDecoration(
+                hintText: '简短备注说明',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(
+            onPressed: () {
+              final folderName = nameCtrl.text.trim().isEmpty ? '新建文件夹' : nameCtrl.text.trim();
+              state.createMemoryFolder(folderName, subCtrl.text);
+              state.setMemorySubTab(0);
+              Navigator.pop(ctx);
+              showSamesoulToast(context, '已在「全部」下新建文件夹「$folderName」 · 亲密度 +2');
+            },
+            child: const Text('创建'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = SamesoulScope.of(context);
@@ -191,7 +236,7 @@ class MemoryTab extends StatelessWidget {
       bottom: false,
       child: Column(
         children: [
-          // 顶部栏：记忆 + 搜索按钮 + Today 右上角标志性圆形书本按钮
+          // 顶部栏：记忆 + 搜索按钮 + 右上角圆形书本弹出菜单（1:1 复刻红框截图 4 项功能！）
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
             child: Row(
@@ -218,8 +263,73 @@ class MemoryTab extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                GestureDetector(
-                  onTap: () => state.setMemorySubTab(2),
+                PopupMenuButton<String>(
+                  tooltip: '记忆操作菜单',
+                  offset: const Offset(0, 46),
+                  color: Colors.white,
+                  surfaceTintColor: Colors.white,
+                  elevation: 10,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                  onSelected: (action) {
+                    switch (action) {
+                      case 'add_file':
+                        _openUploadSheet(context, state);
+                      case 'connect_apps':
+                        Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const AppConnectorsScreen()),
+                        );
+                      case 'chat_agent':
+                        state.setTab(0);
+                      case 'new_folder':
+                        _openCreateRootFolderModal(context, state);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem<String>(
+                      value: 'add_file',
+                      height: 48,
+                      child: Row(
+                        children: [
+                          Icon(Icons.cloud_upload_outlined, size: 21, color: SamesoulColors.ink),
+                          SizedBox(width: 12),
+                          Text('添加与你有关的文件', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: SamesoulColors.ink)),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem<String>(
+                      value: 'connect_apps',
+                      height: 48,
+                      child: Row(
+                        children: [
+                          Icon(Icons.mediation_rounded, size: 21, color: SamesoulColors.ink),
+                          SizedBox(width: 12),
+                          Text('设置连接应用', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: SamesoulColors.ink)),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'chat_agent',
+                      height: 48,
+                      child: Row(
+                        children: [
+                          const Icon(Icons.chat_bubble_outline_rounded, size: 20, color: SamesoulColors.ink),
+                          const SizedBox(width: 12),
+                          Text('和${state.agentName}聊聊', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: SamesoulColors.ink)),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem<String>(
+                      value: 'new_folder',
+                      height: 48,
+                      child: Row(
+                        children: [
+                          Icon(Icons.create_new_folder_outlined, size: 21, color: SamesoulColors.ink),
+                          SizedBox(width: 12),
+                          Text('新建文件夹', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: SamesoulColors.ink)),
+                        ],
+                      ),
+                    ),
+                  ],
                   child: Container(
                     width: 38,
                     height: 38,
@@ -539,7 +649,17 @@ class _TodayAndWikiArchiveSubView extends StatelessWidget {
               const SizedBox(height: 10),
               Text(
                 state.narrativePortrait,
-                style: SamesoulText.body.copyWith(height: 1.58, color: const Color(0xFF2C3545)),
+                maxLines: state.showExpandedPortrait ? null : 7,
+                overflow: state.showExpandedPortrait ? TextOverflow.visible : TextOverflow.ellipsis,
+                style: SamesoulText.body.copyWith(height: 1.62, color: const Color(0xFF374151)),
+              ),
+              const SizedBox(height: 6),
+              GestureDetector(
+                onTap: state.toggleExpandedPortrait,
+                child: Text(
+                  state.showExpandedPortrait ? '收起全文' : '...',
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: SamesoulColors.secondaryInk),
+                ),
               ),
             ],
           ),
