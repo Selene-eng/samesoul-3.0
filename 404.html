@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <base href="/samesoul-3.0/">
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="description" content="Samesoul 3.0 — 更懂生活与硬件、隐私边界透明的个人 AI 伙伴（Another Me）">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Samesoul 3.0">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>Samesoul 3.0 · 你的个人 AI 伙伴</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #F5F6F8;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", sans-serif;
+      overflow: hidden;
+    }
+    #samesoul-loader {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(180deg, #EAF4FD 0%, #F5F6F8 45%);
+      z-index: 9999;
+      transition: opacity 0.28s ease;
+    }
+    .loader-badge {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: #CBEBFD;
+      border: 2px solid #98D7FC;
+      color: #1087CD;
+      font-size: 20px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 14px;
+      animation: pulse 1.4s ease-in-out infinite;
+    }
+    .loader-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: #111827;
+      margin-bottom: 6px;
+    }
+    .loader-sub {
+      font-size: 12.5px;
+      color: #5E6675;
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.06); opacity: 0.82; }
+    }
+  </style>
+</head>
+<body>
+  <div id="samesoul-loader">
+    <div class="loader-badge">小</div>
+    <div class="loader-title">Samesoul 3.0</div>
+    <div class="loader-sub">正在唤醒你的个人 Agent 与记忆空间...</div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var loader = document.getElementById('samesoul-loader');
+      if (loader) {
+        loader.style.opacity = '0';
+        setTimeout(function () { loader.remove(); }, 300);
+      }
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
