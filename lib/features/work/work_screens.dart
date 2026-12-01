@@ -4,7 +4,7 @@ import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
 import '../chat/chat_screens.dart';
 
-/// Tab 2：任务模板库与定时云端沙盒（10 大个人领域任务模板 + 云端沙盒）
+/// Tab 2：任务模板库与定时云端沙盒（11 大类含「家庭」任务模板 + 云端沙盒）
 class WorkTab extends StatelessWidget {
   const WorkTab({super.key});
 
@@ -152,7 +152,7 @@ class _TaskTemplateMarketplaceView extends StatelessWidget {
           child: Text('试试这些任务', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: SamesoulColors.ink)),
         ),
 
-        // 10 大个人领域横向胶囊条（通用 · 健康 · 工作 · 生活 · 信息 · 财务 · 学习 · 人际 · 兴趣 · 出行）
+        // 11 大分类横向胶囊条（通用 · 健康 · 工作 · 生活 · 信息 · 财务 · 家庭 · 学习 · 人际 · 兴趣 · 出行）
         SizedBox(
           height: 36,
           child: ListView.separated(

@@ -235,6 +235,7 @@ class ExpertItem {
     required this.enabled,
     this.isTeam = false,
     this.isCreatedByMe = false,
+    this.isPublished = false,
     this.spaceName,
   });
   final String id;
@@ -248,9 +249,10 @@ class ExpertItem {
   final int createdOrder;
   final Color avatarBg;
   final String avatarEmoji;
-  bool enabled; // true = 已启用
+  bool enabled; // true = 已启用 / 已聘用
   final bool isTeam; // true = 专家团, false = 单人专家
   final bool isCreatedByMe;
+  bool isPublished;
   String? spaceName;
 }
 
@@ -370,6 +372,102 @@ class RuleItem {
   bool enabled;
 }
 
+class FamilyMemberItem {
+  FamilyMemberItem({
+    required this.id,
+    required this.name,
+    required this.relation,
+    required this.avatarEmoji,
+    required this.avatarBg,
+    required this.statusSummary,
+    required this.dietAndCareNote,
+    this.voiceprintBound = true,
+    this.allowRelayMessage = true,
+    this.shareHealthAlerts = true,
+    this.shareFamilyCalendar = true,
+  });
+
+  final String id;
+  final String name;
+  final String relation;
+  final String avatarEmoji;
+  final Color avatarBg;
+  String statusSummary;
+  String dietAndCareNote;
+  bool voiceprintBound;
+  bool allowRelayMessage; // 家人之间捎话授权
+  bool shareHealthAlerts; // 健康/近况异常可见授权
+  bool shareFamilyCalendar; // 家庭日程与纪念日共享
+}
+
+class FamilySharedReminder {
+  FamilySharedReminder({
+    required this.id,
+    required this.title,
+    required this.targetLabel,
+    required this.timeTag,
+    required this.sourceHint,
+    this.done = false,
+  });
+
+  final String id;
+  final String title;
+  final String targetLabel;
+  final String timeTag;
+  final String sourceHint;
+  bool done;
+}
+
+class MallProductItem {
+  const MallProductItem({
+    required this.id,
+    required this.name,
+    required this.subtitle,
+    required this.category,
+    required this.badge,
+    required this.emoji,
+    required this.gradientColors,
+    required this.price,
+    required this.originalPrice,
+    required this.highlights,
+    required this.aiLinkageDesc,
+    this.bindDeviceType = 'wearable',
+  });
+
+  final String id;
+  final String name;
+  final String subtitle;
+  final String category;
+  final String badge;
+  final String emoji;
+  final List<Color> gradientColors;
+  final int price;
+  final int originalPrice;
+  final List<String> highlights;
+  final String aiLinkageDesc;
+  final String bindDeviceType;
+}
+
+class MallOrderItem {
+  MallOrderItem({
+    required this.id,
+    required this.title,
+    required this.statusText,
+    required this.pricePaid,
+    required this.createdTime,
+    required this.emoji,
+    this.deviceActivated = false,
+  });
+
+  final String id;
+  final String title;
+  String statusText;
+  final int pricePaid;
+  final String createdTime;
+  final String emoji;
+  bool deviceActivated;
+}
+
 class SamesoulAppState extends ChangeNotifier {
   final GlobalKey<ScaffoldState> shellScaffoldKey = GlobalKey<ScaffoldState>();
 
@@ -404,6 +502,7 @@ class SamesoulAppState extends ChangeNotifier {
     '生活',
     '信息',
     '财务',
+    '家庭',
     '学习',
     '人际',
     '兴趣',
@@ -459,10 +558,46 @@ class SamesoulAppState extends ChangeNotifier {
   String expertSortBy = 'comprehensive'; // 'comprehensive' | 'hottest' | 'newest'
   String selectedExpertCategory = '全部';
   String expertSearchQuery = '';
-  bool myExpertsShowEnabled = false; // false: 我创建的 | true: 已启用的
+  bool myExpertsShowPurchased = false; // false: 我创建的 | true: 我购买的
   bool myExpertsFilterTeams = false; // false: 专家 | true: 专家团
   String myExpertsSearchQuery = '';
   bool dailyStationClaimed = false; // Buddy/小同加油站 每日领 100 积分
+
+  // 家庭空间（家庭成员绑定、家人之间捎话授权、健康/近况逐项可见、家庭共享提醒）
+  String familySpaceName = '小周的温馨家庭空间';
+  late List<FamilyMemberItem> familyMembers;
+  late Map<String, bool> myFamilyVisibilityRules;
+  late List<FamilySharedReminder> familyReminders;
+
+  // Samesoul 官方智能硬件商城（随身录音吊坠/卡片、智能戒指、AI 耳机、客厅声纹音箱）
+  String selectedMallCategory = '全部';
+  static const List<String> mallCategories = [
+    '全部',
+    '随身录音',
+    '智能穿戴',
+    '家庭终端',
+    '配件礼盒',
+  ];
+  late List<MallProductItem> mallProducts;
+  late Map<String, int> mallCart;
+  late List<MallOrderItem> mallOrders;
+  bool useIntimacyPointsInMall = true;
+
+  int get mallCartTotalCount => mallCart.values.fold(0, (a, b) => a + b);
+
+  int get mallCartSubtotal {
+    int sum = 0;
+    mallCart.forEach((productId, qty) {
+      final matches = mallProducts.where((p) => p.id == productId);
+      if (matches.isNotEmpty) {
+        sum += matches.first.price * qty;
+      }
+    });
+    return sum;
+  }
+
+  int get mallPointsDiscountYuan =>
+      (useIntimacyPointsInMall && intimacyScore >= 100 && mallCartSubtotal > 0) ? 50 : 0;
   static const List<String> expertCategories = [
     '全部',
     '个人守护',
@@ -992,13 +1127,6 @@ class SamesoulAppState extends ChangeNotifier {
         title: '新兴趣试水 & 节日准备清单',
         description: '每月挑一个低门槛新爱好；在重要节日前把礼物、订位和出行一次排清。',
       ),
-      TaskTemplateItem(
-        id: 'l11',
-        category: '生活',
-        icon: Icons.pets_rounded,
-        title: '宠物健康提醒（猫咪酥酥）',
-        description: '集中管理宠物疫苗、驱虫、体检、用药和猫粮猫砂补货节点。',
-      ),
 
       // 5. 信息 (#888888888 124909, 130537, 130539, 130540)
       TaskTemplateItem(
@@ -1109,7 +1237,65 @@ class SamesoulAppState extends ChangeNotifier {
         description: '比较主要行业资金与估值驱动，检查基金和 ETF 费率、跟踪误差和重复暴露。',
       ),
 
-      // 7. 学习
+      // 7. 家庭
+      TaskTemplateItem(
+        id: 'fm1',
+        category: '家庭',
+        icon: Icons.calendar_month_outlined,
+        title: '家庭日程协调 & 家务分工',
+        description: '提前发现家人安排之间的冲突，按每个人空闲时间分配做饭、清洁和采购。',
+      ),
+      TaskTemplateItem(
+        id: 'fm2',
+        category: '家庭',
+        icon: Icons.local_shipping_outlined,
+        title: '全家快递汇总 & 家庭采购清单',
+        description: '把全家在途包裹、取件码集中到一条消息，根据一周菜单生成去重采购清单。',
+      ),
+      TaskTemplateItem(
+        id: 'fm3',
+        category: '家庭',
+        icon: Icons.soup_kitchen_outlined,
+        title: '家庭晚餐计划 & 家校接送摘要',
+        description: '结合营养与家里食材安排晚餐，从学校消息提取缴费、作业与接送时间。',
+      ),
+      TaskTemplateItem(
+        id: 'fm4',
+        category: '家庭',
+        icon: Icons.pets_rounded,
+        title: '宠物健康提醒（猫咪酥酥）',
+        description: '集中管理宠物疫苗、驱虫、体检、用药和猫粮猫砂补货节点。',
+      ),
+      TaskTemplateItem(
+        id: 'fm5',
+        category: '家庭',
+        icon: Icons.phone_in_talk_outlined,
+        title: '父母近况联系 & 家人复诊体检',
+        description: '久未联系父母时给出自然话题，跟踪家人复诊用药节点并错开安排体检。',
+      ),
+      TaskTemplateItem(
+        id: 'fm6',
+        category: '家庭',
+        icon: Icons.receipt_outlined,
+        title: '家庭账单检查 & 消费小结',
+        description: '汇总水电网、物业和家庭订阅，把异常、涨价与即将到期的项目挑出来。',
+      ),
+      TaskTemplateItem(
+        id: 'fm7',
+        category: '家庭',
+        icon: Icons.home_repair_service_outlined,
+        title: '家庭维修跟进 & 智能设备检查',
+        description: '持续跟踪物业维修安装工单，找出离线、低电量和长期异常的家庭设备。',
+      ),
+      TaskTemplateItem(
+        id: 'fm8',
+        category: '家庭',
+        icon: Icons.photo_library_outlined,
+        title: '伴侣约会计划 & 家庭照片整理',
+        description: '从两人空档安排约会，把近期全家照片去重按人物和事件归档保存。',
+      ),
+
+      // 8. 学习
       TaskTemplateItem(
         id: 'st1',
         category: '学习',
@@ -1188,13 +1374,6 @@ class SamesoulAppState extends ChangeNotifier {
         icon: Icons.diversity_3_outlined,
         title: '聚会邀请草稿 & 人际关系回顾',
         description: '把时间地点写成好确认的邀请，汇总重要互动与未完成承诺不做空泛分析。',
-      ),
-      TaskTemplateItem(
-        id: 'sc9',
-        category: '人际',
-        icon: Icons.phone_in_talk_outlined,
-        title: '长辈近况联系 & 关怀提醒',
-        description: '久未联系父母长辈时给出自然开场话题，记录对方饮食偏好与重要提醒节点。',
       ),
 
       // 10. 兴趣 (#888888888 130551, 130553, 130555)
@@ -1461,7 +1640,7 @@ class SamesoulAppState extends ChangeNotifier {
       PersonWiki(
         id: 'p_mom',
         name: '妈妈',
-        role: '长辈 · 母亲',
+        role: '家人',
         summary: '饮食偏清淡、不太能吃辣；每年 12 月 2 日生日；近期需留意提醒血压复查。',
         promises: ['[提醒已设] 12 月 2 日生日前一周提醒选礼物', '[本周末] 带爸妈去吃安静的本帮菜'],
         timeline: [
@@ -1734,6 +1913,15 @@ class SamesoulAppState extends ChangeNotifier {
         connectTitle: '连接 AI 眼镜',
         statusText: '已开启「只记我说的」端侧声纹锁',
         capabilities: '线下谈话自动过滤他人原话仅留概括，转写后原音频端侧即焚',
+        connected: true,
+      ),
+      DeviceNodeItem(
+        id: 'dev_home_speaker',
+        deviceType: 'wearable',
+        title: '客厅声纹音箱（Samesoul Home Hub）',
+        connectTitle: '连接客厅声纹音箱',
+        statusText: '已连接 · 声纹认人，一家人各用各的',
+        capabilities: '毫米级声纹分身识别爸妈与你，个人隐私绝不外放，支持一键给家人温柔捎话',
         connected: true,
       ),
     ];
@@ -2112,10 +2300,201 @@ class SamesoulAppState extends ChangeNotifier {
     expertSortBy = 'comprehensive';
     selectedExpertCategory = '全部';
     expertSearchQuery = '';
-    myExpertsShowEnabled = false;
+    myExpertsShowPurchased = false;
     myExpertsFilterTeams = false;
     myExpertsSearchQuery = '';
     dailyStationClaimed = false;
+
+    // 初始化「家庭空间」成员、我的隐私逐项授权与家庭共享提醒
+    familyMembers = [
+      FamilyMemberItem(
+        id: 'fam_mom',
+        name: '妈妈',
+        relation: '母亲 · 12月2日生日',
+        avatarEmoji: '👩',
+        avatarBg: const Color(0xFFFFEDD5),
+        statusSummary: '今日血压 122/78 正常 · 客厅声纹音箱在线',
+        dietAndCareNote: '饮食偏清淡、免辣；周四上午需提醒社区医院复查血压',
+        voiceprintBound: true,
+        allowRelayMessage: true,
+        shareHealthAlerts: true,
+        shareFamilyCalendar: true,
+      ),
+      FamilyMemberItem(
+        id: 'fam_dad',
+        name: '爸爸',
+        relation: '父亲 · 声纹已注册',
+        avatarEmoji: '👨',
+        avatarBg: const Color(0xFFDBEAFE),
+        statusSummary: '晨练步数 7,420 步 · 昨晚睡眠 7小时15分',
+        dietAndCareNote: '控糖少油、习惯早起听新闻简报；快递常帮全家代收',
+        voiceprintBound: true,
+        allowRelayMessage: true,
+        shareHealthAlerts: true,
+        shareFamilyCalendar: false,
+      ),
+      FamilyMemberItem(
+        id: 'fam_partner',
+        name: '阿泽',
+        relation: '伴侣 · 协同共享',
+        avatarEmoji: '🧑',
+        avatarBg: const Color(0xFFE0E7FF),
+        statusSummary: '周末聚餐日程已同步 · 负责周六猫咪酥酥喂药',
+        dietAndCareNote: '不挑食，周末空档可一起去静安看展与聚餐',
+        voiceprintBound: false,
+        allowRelayMessage: true,
+        shareHealthAlerts: false,
+        shareFamilyCalendar: true,
+      ),
+    ];
+
+    myFamilyVisibilityRules = {
+      '仅向家人展示「平安与作息状态」，绝不共享具体对话与工作记忆': true,
+      '客厅音箱开启「声纹认人 · 一家人各用各的」防串号隔离': true,
+      '我连续 3 晚睡眠不足 5 小时或心率异常时，允许温柔提醒家人关怀': false,
+      '自动向家庭日历同步周末聚餐、长辈复诊与家庭纪念日': true,
+    };
+
+    familyReminders = [
+      FamilySharedReminder(
+        id: 'fr_1',
+        title: '妈妈 12 月 2 日生日聚餐 · 静安区本帮菜包厢（已备注免辣）',
+        targetLabel: '全员共享',
+        timeTag: '明天 18:30',
+        sourceHint: '家庭管家核对全员空档与忌口生成',
+      ),
+      FamilySharedReminder(
+        id: 'fr_2',
+        title: '温馨捎话：提醒妈妈周四早上空腹去社区医院复查血压',
+        targetLabel: '捎话给妈妈 · 客厅音箱播报',
+        timeTag: '周四 08:30',
+        sourceHint: '来自小周的语音捎话授权',
+      ),
+      FamilySharedReminder(
+        id: 'fr_3',
+        title: '猫咪「酥酥」体内外驱虫 + 猫粮猫砂补货检查',
+        targetLabel: '我 & 阿泽',
+        timeTag: '本周六 10:00',
+        sourceHint: '家庭共享提醒周期任务',
+      ),
+      FamilySharedReminder(
+        id: 'fr_4',
+        title: '菜鸟驿站生鲜包裹取件码 6-2-1084（麻烦顺路带回）',
+        targetLabel: '捎话给爸爸',
+        timeTag: '今日 19:00 前',
+        sourceHint: '快递通知自动识别家庭收件地址',
+      ),
+    ];
+
+    // 初始化「Samesoul 官方智能硬件商城」商品、购物车与订单
+    selectedMallCategory = '全部';
+    useIntimacyPointsInMall = true;
+    mallProducts = const [
+      MallProductItem(
+        id: 'hw_notecard',
+        name: 'Samesoul NoteCard Pro · 磁吸 AI 随身录音卡',
+        subtitle: '3.2mm 超薄磁吸贴合手机背面 · 端侧 15 秒声纹锁 · 通话与线下会议双模闪记',
+        category: '随身录音',
+        badge: '销冠旗舰',
+        emoji: '🎙️',
+        gradientColors: [Color(0xFFDBEAFE), Color(0xFFEFF6FF)],
+        price: 699,
+        originalPrice: 799,
+        highlights: ['3.2mm 磁吸无感', '端侧声纹只记我', '60 小时续航', '赠 1 年 Pro 闪记权益'],
+        aiLinkageDesc: '绑定后直通「记忆 → 随身记录」，自动过滤他人原话并提炼双向承诺账本。',
+      ),
+      MallProductItem(
+        id: 'hw_pendant',
+        name: 'Samesoul Drop · 灵感水滴 AI 录音吊坠',
+        subtitle: '14g 钛金属项链/领夹双形态 · 轻捏一下录 5 秒闪念 · 离线加密缓存',
+        category: '随身录音',
+        badge: '无感穿搭',
+        emoji: '💧',
+        gradientColors: [Color(0xFFF3E8FF), Color(0xFFFAF5FF)],
+        price: 599,
+        originalPrice: 699,
+        highlights: ['14g 亲肤钛合金', '轻捏 5 秒闪念', 'IP67 生活防水', '自动生成可溯源日记'],
+        aiLinkageDesc: '免掏手机轻捏吊坠即可一句话同时派发待办提醒与云端低价盯盘。',
+      ),
+      MallProductItem(
+        id: 'hw_ring',
+        name: 'Samesoul Ring Air · 全天候健康与轻触智能戒指',
+        subtitle: '精准睡眠深浅分期、HRV 压力与体温监测 · 拇指双击静默打点重要时刻',
+        category: '智能穿戴',
+        badge: '新品首发',
+        emoji: '💍',
+        gradientColors: [Color(0xFFFEF3C7), Color(0xFFFFFBEB)],
+        price: 1299,
+        originalPrice: 1499,
+        highlights: ['航空钛金属内壁', '睡眠/HRV 连续追踪', '7 天续航充电仓', '静默双击打标'],
+        aiLinkageDesc: '实时点亮「记忆 → 健康四宫格」，睡眠不足时自动联动调整今日日程节奏。',
+      ),
+      MallProductItem(
+        id: 'hw_buds',
+        name: 'Samesoul Buds Studio · 开放式耳夹 AI 耳机',
+        subtitle: '早晚报耳边温柔播报 · 客户拜访前 10 分钟人物页私密耳语提词 · 实时同传',
+        category: '智能穿戴',
+        badge: '通勤神器',
+        emoji: '🎧',
+        gradientColors: [Color(0xFFD1FAE5), Color(0xFFECFDF5)],
+        price: 799,
+        originalPrice: 899,
+        highlights: ['耳夹式全天零压感', '拜访前私密耳语提词', '跨语种面对面同传', '多设备无缝流转'],
+        aiLinkageDesc: '检测到日历拜访行程前 10 分钟，自动调取人物 Wiki 与历史报价承诺耳边播报。',
+      ),
+      MallProductItem(
+        id: 'hw_speaker',
+        name: 'Samesoul Home Hub · 声纹认人客厅智能音箱',
+        subtitle: '毫米级声纹自动识别爸妈与你，一家人各用各的 · 个人隐私绝不外放串号',
+        category: '家庭终端',
+        badge: '家庭必备',
+        emoji: '🔊',
+        gradientColors: [Color(0xFFFFEDD5), Color(0xFFFFF7ED)],
+        price: 899,
+        originalPrice: 999,
+        highlights: ['声纹认人独立记忆', '长辈方言慢速播报', '血压用药温柔提醒', '家人捎话一键传达'],
+        aiLinkageDesc: '与「家庭空间」深度联动，谁说话就调谁的专属助手，捎话按授权温暖转达。',
+      ),
+      MallProductItem(
+        id: 'hw_glass',
+        name: 'Samesoul Glass Lite · 38g 超轻 AI 记忆眼镜',
+        subtitle: '近视配镜友好 · 第一视角拍餐厅菜单/机票白板，自动核对家人忌口与日程冲突',
+        category: '智能穿戴',
+        badge: '极客甄选',
+        emoji: '👓',
+        gradientColors: [Color(0xFFE0E7FF), Color(0xFFEEF2FF)],
+        price: 1999,
+        originalPrice: 2299,
+        highlights: ['38g 超轻镜架', '第一视角识图核查', '隐形微距提词显示', '物理录制隐私灯'],
+        aiLinkageDesc: '镜腿轻触抓拍直达「今日门禁卡」，自动比对预算、日程与同行家人忌口。',
+      ),
+      MallProductItem(
+        id: 'hw_gift_kit',
+        name: 'Samesoul 磁吸快充底座 & 钛金编织挂绳礼盒',
+        subtitle: '适配 NoteCard 录音卡与水滴吊坠 · 支持亲密度积分抵扣兑换',
+        category: '配件礼盒',
+        badge: '积分好礼',
+        emoji: '🎁',
+        gradientColors: [Color(0xFFFCE7F3), Color(0xFFFDF2F8)],
+        price: 149,
+        originalPrice: 199,
+        highlights: ['双色液态硅胶磁吸环', '桌面立式快充座', '亲肤编织挂绳', '支持积分立减'],
+        aiLinkageDesc: '放上桌面快充座自动触发 Wi-Fi 快传，夜间静默完成当日日记归档。',
+      ),
+    ];
+
+    mallCart = {'hw_notecard': 1};
+    mallOrders = [
+      MallOrderItem(
+        id: 'ORD-20261128-01',
+        title: 'Samesoul Home Hub · 声纹认人客厅智能音箱',
+        statusText: '已签收 · 已自动绑定至「家庭空间」与「设备」',
+        pricePaid: 849,
+        createdTime: '2026-11-28 16:20',
+        emoji: '🔊',
+        deviceActivated: true,
+      ),
+    ];
 
     experts = [
       // ======= 1:1 还原 WorkBuddy 截图 2 & 3 的全部明星专家卡片 =======
@@ -2362,6 +2741,20 @@ class SamesoulAppState extends ChangeNotifier {
         enabled: true,
       ),
       ExpertItem(
+        id: 'ss_family',
+        name: '家庭管家',
+        desc: '父母复诊用药、忌口偏好（免辣）、家人之间温柔捎话、猫咪酥酥疫苗与纪念日准备。',
+        scope: '家人各自明确授权的范围',
+        category: '个人守护',
+        tags: ['家人捎话', '长辈复诊', '纪念日'],
+        heatText: '83.7w',
+        heatScore: 83.7,
+        createdOrder: 9,
+        avatarBg: const Color(0xFFFFEDD5),
+        avatarEmoji: '🏡',
+        enabled: true,
+      ),
+      ExpertItem(
         id: 'ss_study',
         name: '学习陪练',
         desc: '备考倒排计划、概念类比通俗讲解与外语高频错题语境练习。',
@@ -2542,7 +2935,7 @@ class SamesoulAppState extends ChangeNotifier {
       RuleItem(title: '报价和截止日 → 提前两天备好草稿', source: '你两次说过「早点告诉我」', category: 'learned'),
       RuleItem(title: '天气变化 → 不提醒', source: '你两次没有理会', category: 'learned'),
       RuleItem(
-        title: '长辈与挚友生日：提前一周提醒订餐厅与选礼物',
+        title: '家人生日：提前一周提醒订餐厅与选礼物',
         source: '你回应过 1 次「提前一周说」，再有 1 次就定成规则',
         category: 'observing',
       ),
@@ -3307,8 +3700,8 @@ class SamesoulAppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setMyExpertsEnabledTab(bool showEnabled) {
-    myExpertsShowEnabled = showEnabled;
+  void setMyExpertsPurchasedTab(bool purchased) {
+    myExpertsShowPurchased = purchased;
     notifyListeners();
   }
 
@@ -3348,12 +3741,193 @@ class SamesoulAppState extends ChangeNotifier {
         enabled: true,
         isTeam: isTeam,
         isCreatedByMe: true,
+        isPublished: false,
       ),
     );
-    myExpertsShowEnabled = false;
+    myExpertsShowPurchased = false;
     myExpertsFilterTeams = isTeam;
     intimacyScore += 15;
     notifyListeners();
+  }
+
+  int publishMyExperts() {
+    int count = 0;
+    for (final e in experts) {
+      if (e.isCreatedByMe && !e.isPublished) {
+        e.isPublished = true;
+        e.heatText = '新上架 · 1.2k';
+        count++;
+      }
+    }
+    if (count > 0) intimacyScore += 20;
+    notifyListeners();
+    return count;
+  }
+
+  // ================= 家庭空间交互方法 =================
+  void toggleFamilyMemberPermission(String memberId, String field) {
+    for (final m in familyMembers) {
+      if (m.id == memberId) {
+        switch (field) {
+          case 'relay':
+            m.allowRelayMessage = !m.allowRelayMessage;
+          case 'health':
+            m.shareHealthAlerts = !m.shareHealthAlerts;
+          case 'calendar':
+            m.shareFamilyCalendar = !m.shareFamilyCalendar;
+          case 'voiceprint':
+            m.voiceprintBound = !m.voiceprintBound;
+        }
+      }
+    }
+    notifyListeners();
+  }
+
+  void toggleMyFamilyVisibility(String ruleKey) {
+    myFamilyVisibilityRules[ruleKey] = !(myFamilyVisibilityRules[ruleKey] ?? false);
+    notifyListeners();
+  }
+
+  void toggleFamilyReminderDone(String reminderId) {
+    for (final r in familyReminders) {
+      if (r.id == reminderId) r.done = !r.done;
+    }
+    notifyListeners();
+  }
+
+  void addFamilyRelayReminder({
+    required String targetMember,
+    required String content,
+    String timeTag = '刚刚设置 · 智能择机传达',
+  }) {
+    final clean = content.trim();
+    if (clean.isEmpty) return;
+    familyReminders.insert(
+      0,
+      FamilySharedReminder(
+        id: 'fr_${DateTime.now().millisecondsSinceEpoch}',
+        title: clean,
+        targetLabel: '捎话给$targetMember',
+        timeTag: timeTag,
+        sourceHint: '$agentName 已核对对方作息与授权范围，将在合适时机温柔转达',
+      ),
+    );
+    intimacyScore += 10;
+    notifyListeners();
+  }
+
+  void inviteFamilyMember({
+    required String name,
+    required String relation,
+    required String careNote,
+  }) {
+    final cleanName = name.trim().isEmpty ? '外婆' : name.trim();
+    familyMembers.add(
+      FamilyMemberItem(
+        id: 'fam_${DateTime.now().millisecondsSinceEpoch}',
+        name: cleanName,
+        relation: relation.trim().isEmpty ? '长辈 · 待录入声纹' : relation.trim(),
+        avatarEmoji: '👵',
+        avatarBg: const Color(0xFFDCFCE7),
+        statusSummary: '已发送家庭空间邀请链接 · 默认开启隐私隔离保护',
+        dietAndCareNote: careNote.trim().isEmpty ? '慢速语音播报，按时提醒吃药与添衣' : careNote.trim(),
+        voiceprintBound: false,
+        allowRelayMessage: true,
+        shareHealthAlerts: true,
+        shareFamilyCalendar: true,
+      ),
+    );
+    intimacyScore += 15;
+    notifyListeners();
+  }
+
+  // ================= 官方智能硬件商城交互方法 =================
+  void setMallCategory(String category) {
+    selectedMallCategory = category;
+    notifyListeners();
+  }
+
+  void addToMallCart(String productId) {
+    mallCart[productId] = (mallCart[productId] ?? 0) + 1;
+    notifyListeners();
+  }
+
+  void updateMallCartQty(String productId, int delta) {
+    final next = (mallCart[productId] ?? 0) + delta;
+    if (next <= 0) {
+      mallCart.remove(productId);
+    } else {
+      mallCart[productId] = next;
+    }
+    notifyListeners();
+  }
+
+  void toggleUseIntimacyPointsInMall(bool v) {
+    useIntimacyPointsInMall = v;
+    notifyListeners();
+  }
+
+  MallOrderItem? checkoutMallCart({MallProductItem? directBuyProduct}) {
+    if (directBuyProduct != null) {
+      final discount = (useIntimacyPointsInMall && intimacyScore >= 100) ? 50 : 0;
+      if (discount > 0) intimacyScore -= 100;
+      final paid = (directBuyProduct.price - discount).clamp(1, 999999);
+      final order = MallOrderItem(
+        id: 'ORD-20261201-0${mallOrders.length + 1}',
+        title: directBuyProduct.name,
+        statusText: '已极速发货 · 顺丰预计明日送达（支持到货一键声纹配对）',
+        pricePaid: paid,
+        createdTime: '2026-12-01 刚刚',
+        emoji: directBuyProduct.emoji,
+      );
+      mallOrders.insert(0, order);
+      _ensureHardwarePrebound(directBuyProduct);
+      notifyListeners();
+      return order;
+    }
+
+    if (mallCart.isEmpty) return null;
+    final subtotal = mallCartSubtotal;
+    final discount = mallPointsDiscountYuan;
+    if (discount > 0) intimacyScore -= 100;
+    final firstId = mallCart.keys.first;
+    final firstProd = mallProducts.firstWhere((p) => p.id == firstId, orElse: () => mallProducts.first);
+    final totalItems = mallCartTotalCount;
+    final title = totalItems > 1 ? '${firstProd.name} 等 $totalItems 件硬件' : firstProd.name;
+
+    for (final pid in mallCart.keys) {
+      final matches = mallProducts.where((p) => p.id == pid);
+      if (matches.isNotEmpty) _ensureHardwarePrebound(matches.first);
+    }
+
+    final order = MallOrderItem(
+      id: 'ORD-20261201-0${mallOrders.length + 1}',
+      title: title,
+      statusText: '已下单待收货 · 预激活配对码已同步至「设备」列表',
+      pricePaid: (subtotal - discount).clamp(1, 999999),
+      createdTime: '2026-12-01 刚刚',
+      emoji: firstProd.emoji,
+    );
+    mallOrders.insert(0, order);
+    mallCart.clear();
+    notifyListeners();
+    return order;
+  }
+
+  void _ensureHardwarePrebound(MallProductItem prod) {
+    final targetId = 'mall_${prod.id}';
+    if (deviceNodes.any((d) => d.id == targetId)) return;
+    deviceNodes.add(
+      DeviceNodeItem(
+        id: targetId,
+        deviceType: prod.bindDeviceType,
+        title: prod.name.split(' · ').first,
+        connectTitle: '激活 ${prod.name.split(' · ').first}',
+        statusText: '商城新购已预绑定 · 到货靠近手机即连',
+        capabilities: prod.aiLinkageDesc,
+        connected: true,
+      ),
+    );
   }
 
   bool claimDailyStationPoints() {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
+import '../me/family_and_mall_screens.dart';
 import '../me/me_screens.dart';
 
 /// Tab 3：记忆（完整保留 Today 记忆模块 + 搬入低保真原型「我的档案 · 随身记录 · 日记报告 · 资料库」四子栏 + Samesoul 差异化声纹锁/时态溯源/先问再记）
@@ -861,6 +862,14 @@ class _TodayAndWikiArchiveSubView extends StatelessWidget {
                 ),
                 title: p.name,
                 subtitle: '${p.role} · ${p.promises.length} 笔关联承诺',
+                trailing: p.role == '家人'
+                    ? GestureDetector(
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const FamilySpaceScreen()),
+                        ),
+                        child: const SamesoulBadge('🏡 家庭空间 ›'),
+                      )
+                    : null,
                 onTap: () => _showPersonDetailSheet(context, state, p),
               ),
           ],
@@ -897,6 +906,31 @@ class _AmbientRecordingSubView extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 4, 18, 22),
       children: [
+        SamesoulCard(
+          color: Colors.white.withValues(alpha: 0.92),
+          onTap: () {
+            state.setMallCategory('随身录音');
+            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HardwareMallScreen()));
+          },
+          child: const Row(
+            children: [
+              Text('🎙️', style: TextStyle(fontSize: 22)),
+              SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('搭配 Samesoul 磁吸录音卡 / 水滴吊坠无感闪记', style: SamesoulText.rowTitle),
+                    SizedBox(height: 2),
+                    Text('官方硬件商城热销 · 3.2mm 磁吸贴手机背面 · 积分可立减 ¥50', style: SamesoulText.rowSubtitle),
+                  ],
+                ),
+              ),
+              SamesoulBadge.blue('去商城 ›'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
         SamesoulCard(
           color: SamesoulColors.brandBlueBg,
           child: Column(

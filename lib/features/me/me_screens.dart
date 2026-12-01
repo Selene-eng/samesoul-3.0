@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
+import 'family_and_mall_screens.dart';
 
 /// Tab 4：小同主页与配置中枢（完整对齐《设备》《连接应用：本机·7/云端·68/其他设备·24》《亲密度》《连接聊天工具》《技能与专家》《完整设置》）
 class MeTab extends StatelessWidget {
@@ -160,7 +161,7 @@ class MeTab extends StatelessWidget {
                                 color: state.dailyStationClaimed ? SamesoulColors.mutedInk : const Color(0xFF16A34A),
                               ),
                             ),
-                            const TextSpan(text: ' 亲密度积分（每日打卡互动奖励）'),
+                            const TextSpan(text: ' 积分（可抵扣官方硬件商城订单与亲密度成长）'),
                           ],
                         ),
                       ),
@@ -195,16 +196,149 @@ class MeTab extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 14),
+
+          // 2.5 核心双子星醒目入口卡：🏡 家庭空间 + 🛍️ 官方硬件商城
+          Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const FamilySpaceScreen()),
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.all(15),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFFFFF7ED), Color(0xFFFFEDD5)],
+                      ),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: Colors.white, width: 1.4),
+                      boxShadow: SamesoulShadow.card,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.9),
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                              alignment: Alignment.center,
+                              child: const Text('🏡', style: TextStyle(fontSize: 19)),
+                            ),
+                            SamesoulBadge(
+                              '${state.familyMembers.length}位家人',
+                              bg: Colors.white.withValues(alpha: 0.9),
+                              fg: const Color(0xFFC2410C),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        const Text('家庭空间', style: SamesoulText.cardTitle),
+                        const SizedBox(height: 3),
+                        const Text(
+                          '家人捎话 · 健康可见授权 · 共享提醒',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, color: Color(0xFF9A3412), fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const HardwareMallScreen()),
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.all(15),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFFEFF6FF), Color(0xFFDBEAFE)],
+                      ),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: Colors.white, width: 1.4),
+                      boxShadow: SamesoulShadow.card,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.9),
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                              alignment: Alignment.center,
+                              child: const Text('🛍️', style: TextStyle(fontSize: 19)),
+                            ),
+                            SamesoulBadge.blue(
+                              state.mallCartTotalCount > 0 ? '购物车 ${state.mallCartTotalCount}' : '积分减¥50',
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        const Text('官方硬件商城', style: SamesoulText.cardTitle),
+                        const SizedBox(height: 3),
+                        const Text(
+                          'AI录音吊坠/卡 · 智能戒指 · 声纹音箱',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, color: Color(0xFF1E40AF), fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 16),
 
-          // 3. 设备、专家·技能·连接器、连接应用、聊天工具、提醒规则
-          const SamesoulSectionLabel('设备连接与专属能力'),
+          // 3. 家庭、商城、设备、专家·技能·连接器、连接应用、聊天工具、提醒规则
+          const SamesoulSectionLabel('家庭空间 · 硬件商城 · 专家生态'),
           SamesoulGroupedList(
             children: [
               SamesoulRow(
+                leading: const Icon(Icons.maps_home_work_outlined, color: Color(0xFFEA580C)),
+                title: '家庭（成员绑定 & 捎话授权）',
+                subtitle: '已绑 ${state.familyMembers.length} 位家人 · 逐项控制健康/近况可见性 · ${state.familyReminders.where((r) => !r.done).length} 条共享提醒',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const FamilySpaceScreen()),
+                ),
+              ),
+              SamesoulRow(
+                leading: const Icon(Icons.storefront_rounded, color: SamesoulColors.brandBlue),
+                title: '商城（Samesoul 官方智能硬件）',
+                subtitle: 'AI 随身录音卡/水滴吊坠、智能戒指、耳夹耳机、客厅声纹音箱',
+                trailing: state.mallCartTotalCount > 0
+                    ? SamesoulBadge.blue('待结算 ${state.mallCartTotalCount}')
+                    : const SamesoulBadge.ok('积分立减'),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const HardwareMallScreen()),
+                ),
+              ),
+              SamesoulRow(
                 leading: const Icon(Icons.hub_outlined, color: Color(0xFF9333EA)),
                 title: '专家 · 技能 · 连接器',
-                subtitle: '内置 ${state.experts.length} 位领域专家与专家团 · 支持自建专家与本地 Skills',
+                subtitle: '对齐 WorkBuddy 生态：${state.experts.length} 位专家与专家团 · 我的专家自建上架 · Skills',
                 onTap: () {
                   state.setCapabilityHubTab(0);
                   Navigator.of(context).push(
@@ -214,8 +348,8 @@ class MeTab extends StatelessWidget {
               ),
               SamesoulRow(
                 leading: const Icon(Icons.badge_outlined, color: Color(0xFF2563EB)),
-                title: '我的专家（自建 & 已启用）',
-                subtitle: '管理我创建的专属专家/专家团，以及当前已启用的常驻专家',
+                title: '我的专家（创建 & 上架）',
+                subtitle: '管理我创建的专家/专家团，以及已聘用的常驻专家',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const MyExpertsScreen()),
                 ),
@@ -668,7 +802,9 @@ class DevicesScreen extends StatelessWidget {
                         ? Icons.headphones_rounded
                         : w.id == 'dev_watch'
                             ? Icons.watch_rounded
-                            : Icons.visibility_rounded,
+                            : w.id == 'dev_home_speaker'
+                                ? Icons.speaker_rounded
+                                : Icons.visibility_rounded,
                     color: SamesoulColors.brandBlue,
                   ),
                   title: w.title,
@@ -677,6 +813,30 @@ class DevicesScreen extends StatelessWidget {
                   onTap: () => _openDeviceSheet(context, state, w),
                 ),
             ],
+          ),
+          const SizedBox(height: 14),
+          SamesoulCard(
+            color: Colors.white.withValues(alpha: 0.9),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const HardwareMallScreen()),
+            ),
+            child: const Row(
+              children: [
+                Text('🛍️', style: TextStyle(fontSize: 22)),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('前往 Samesoul 官方硬件商城添置新设备', style: SamesoulText.rowTitle),
+                      SizedBox(height: 2),
+                      Text('磁吸 AI 录音卡、水滴吊坠、智能戒指、客厅声纹音箱 · 下单自动预绑定', style: SamesoulText.rowSubtitle),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, color: SamesoulColors.mutedInk),
+              ],
+            ),
           ),
         ],
       ),
@@ -2245,6 +2405,8 @@ class _WorkBuddyExpertCard extends StatelessWidget {
                           ),
                           if (exp.spaceName != null)
                             SamesoulBadge.blue(exp.spaceName!)
+                          else if (exp.isPublished)
+                            const SamesoulBadge.ok('已上架')
                           else if (exp.isCreatedByMe)
                             const SamesoulBadge.ok('自建'),
                         ],
@@ -2566,7 +2728,7 @@ class MyExpertsScreen extends StatelessWidget {
                   isTeam: isTeam,
                 );
                 Navigator.pop(ctx);
-                showSamesoulToast(context, '创建成功！已自动启用并开启最小记忆隔离锁 · 亲密度 +15');
+                showSamesoulToast(context, '创建成功！点击右上角「↗ 去上架」即可发布至专家广场 · 亲密度 +15');
               },
               child: const Text('立即创建'),
             ),
@@ -2580,7 +2742,7 @@ class MyExpertsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = SamesoulScope.of(context);
     final sourcePool = state.experts.where((e) {
-      return state.myExpertsShowEnabled ? e.enabled : e.isCreatedByMe;
+      return state.myExpertsShowPurchased ? e.enabled : e.isCreatedByMe;
     }).toList();
 
     final q = state.myExpertsSearchQuery.trim().toLowerCase();
@@ -2597,6 +2759,33 @@ class MyExpertsScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('我的专家', style: SamesoulText.sectionHeader),
         actions: [
+          GestureDetector(
+            onTap: () {
+              final count = state.publishMyExperts();
+              if (count > 0) {
+                showSamesoulToast(context, '🚀 已成功将 $count 位自建专家上架至专家广场 · 亲密度 +20');
+              } else {
+                showSamesoulToast(context, '请先点击右侧「+ 创建专家」，创建后即可一键上架分享');
+              }
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFD8DCE3)),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.north_east_rounded, size: 15, color: SamesoulColors.ink),
+                  SizedBox(width: 4),
+                  Text('去上架', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: SamesoulColors.ink)),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
           Padding(
             padding: const EdgeInsets.only(right: 14),
             child: GestureDetector(
@@ -2635,7 +2824,7 @@ class MyExpertsScreen extends StatelessWidget {
               onChanged: state.setMyExpertsSearch,
               decoration: InputDecoration(
                 icon: const Icon(Icons.search_rounded, size: 18, color: SamesoulColors.mutedInk),
-                hintText: state.myExpertsShowEnabled ? '搜索我已启用的专家...' : '搜索我创建的专家...',
+                hintText: state.myExpertsShowPurchased ? '搜索我已购买 / 启用的专家...' : '搜索我创建的专家...',
                 hintStyle: const TextStyle(fontSize: 13, color: SamesoulColors.mutedInk),
                 border: InputBorder.none,
                 isDense: true,
@@ -2645,7 +2834,7 @@ class MyExpertsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 16),
 
-          // 二级状态栏：左侧 `专家 0  专家团 0` + 右侧 `我创建的 | 已启用的`
+          // 二级状态栏：左侧 `专家 0  专家团 0` + 右侧 `我创建的 | 我购买的`
           Row(
             children: [
               _CountTabButton(
@@ -2672,37 +2861,37 @@ class MyExpertsScreen extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     GestureDetector(
-                      onTap: () => state.setMyExpertsEnabledTab(false),
+                      onTap: () => state.setMyExpertsPurchasedTab(false),
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                         decoration: BoxDecoration(
-                          color: !state.myExpertsShowEnabled ? Colors.white : Colors.transparent,
+                          color: !state.myExpertsShowPurchased ? Colors.white : Colors.transparent,
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
                           '我创建的',
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight: !state.myExpertsShowEnabled ? FontWeight.w700 : FontWeight.w500,
-                            color: !state.myExpertsShowEnabled ? SamesoulColors.ink : SamesoulColors.secondaryInk,
+                            fontWeight: !state.myExpertsShowPurchased ? FontWeight.w700 : FontWeight.w500,
+                            color: !state.myExpertsShowPurchased ? SamesoulColors.ink : SamesoulColors.secondaryInk,
                           ),
                         ),
                       ),
                     ),
                     GestureDetector(
-                      onTap: () => state.setMyExpertsEnabledTab(true),
+                      onTap: () => state.setMyExpertsPurchasedTab(true),
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                         decoration: BoxDecoration(
-                          color: state.myExpertsShowEnabled ? Colors.white : Colors.transparent,
+                          color: state.myExpertsShowPurchased ? Colors.white : Colors.transparent,
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          '已启用的',
+                          '我购买的',
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight: state.myExpertsShowEnabled ? FontWeight.w700 : FontWeight.w500,
-                            color: state.myExpertsShowEnabled ? SamesoulColors.ink : SamesoulColors.secondaryInk,
+                            fontWeight: state.myExpertsShowPurchased ? FontWeight.w700 : FontWeight.w500,
+                            color: state.myExpertsShowPurchased ? SamesoulColors.ink : SamesoulColors.secondaryInk,
                           ),
                         ),
                       ),
@@ -2731,23 +2920,23 @@ class MyExpertsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    state.myExpertsShowEnabled
-                        ? '暂未启用${state.myExpertsFilterTeams ? "专家团" : "专家"}'
+                    state.myExpertsShowPurchased
+                        ? '暂未购买 / 启用${state.myExpertsFilterTeams ? "专家团" : "专家"}'
                         : '你还没有创建过专属${state.myExpertsFilterTeams ? "专家团" : "专家"}',
                     style: SamesoulText.cardTitle,
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    '可以把你的工作流 SOP 封装为个人专属专家，并挂载 🔒 最小记忆隔离锁',
+                    '可以把你的工作流 SOP 封装为专属专家，挂载 🔒 最小记忆隔离锁，或上架分享',
                     textAlign: TextAlign.center,
                     style: SamesoulText.rowSubtitle,
                   ),
                   const SizedBox(height: 16),
                   SamesoulButton(
-                    label: state.myExpertsShowEnabled ? '去预设专家库启用' : '+ 立即创建第一个专家',
+                    label: state.myExpertsShowPurchased ? '去专家库挑选' : '+ 立即创建第一个专家',
                     primary: true,
                     onTap: () {
-                      if (state.myExpertsShowEnabled) {
+                      if (state.myExpertsShowPurchased) {
                         Navigator.pop(context);
                       } else {
                         _openCreateExpertDialog(context, state);
@@ -3153,6 +3342,16 @@ class _FullSettingsScreenState extends State<FullSettingsScreen> {
           // 2. 设备 / 连接应用 / 技能 / 连接聊天工具分组（对齐截图 125716 上半部分！）
           SamesoulGroupedList(
             children: [
+              SamesoulRow(
+                title: '家庭空间与捎话授权',
+                subtitle: '逐项控制健康/近况对家人的可见性，管理 ${state.familyMembers.length} 位家人',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FamilySpaceScreen())),
+              ),
+              SamesoulRow(
+                title: '官方硬件商城',
+                subtitle: 'AI 随身录音吊坠/卡片、智能戒指、耳夹耳机、客厅声纹音箱',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HardwareMallScreen())),
+              ),
               SamesoulRow(
                 title: '设备',
                 subtitle: '云电脑、手机和其他设备',

@@ -40,9 +40,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('关于小周与人物页'), findsOneWidget);
 
-    // 切换至「小同」主页，验证亲密度、连接应用、连接聊天工具与能力中心入口
+    // 切换至「小同」主页，验证家庭空间、官方硬件商城、连接应用、连接聊天工具与能力中心入口
     await tester.tap(find.text('小同').last);
     await tester.pumpAndSettle();
+    expect(find.text('家庭空间'), findsOneWidget);
+    expect(find.text('官方硬件商城'), findsOneWidget);
     expect(find.text('连接应用'), findsOneWidget);
     expect(find.text('连接聊天工具'), findsOneWidget);
     expect(find.text('专家 · 技能 · 连接器'), findsOneWidget);
