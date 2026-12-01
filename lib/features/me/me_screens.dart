@@ -160,7 +160,7 @@ class MeTab extends StatelessWidget {
                                 color: state.dailyStationClaimed ? SamesoulColors.mutedInk : const Color(0xFF16A34A),
                               ),
                             ),
-                            const TextSpan(text: ' 积分（用于聘用专家团与沙盒加速）'),
+                            const TextSpan(text: ' 亲密度积分（每日打卡互动奖励）'),
                           ],
                         ),
                       ),
@@ -198,13 +198,13 @@ class MeTab extends StatelessWidget {
           const SizedBox(height: 16),
 
           // 3. 设备、专家·技能·连接器、连接应用、聊天工具、提醒规则
-          const SamesoulSectionLabel('设备连接与专家生态'),
+          const SamesoulSectionLabel('设备连接与专属能力'),
           SamesoulGroupedList(
             children: [
               SamesoulRow(
                 leading: const Icon(Icons.hub_outlined, color: Color(0xFF9333EA)),
                 title: '专家 · 技能 · 连接器',
-                subtitle: '对齐 WorkBuddy 生态：${state.experts.length} 位专家与专家团 · 我的专家自建上架 · Skills',
+                subtitle: '内置 ${state.experts.length} 位领域专家与专家团 · 支持自建专家与本地 Skills',
                 onTap: () {
                   state.setCapabilityHubTab(0);
                   Navigator.of(context).push(
@@ -214,8 +214,8 @@ class MeTab extends StatelessWidget {
               ),
               SamesoulRow(
                 leading: const Icon(Icons.badge_outlined, color: Color(0xFF2563EB)),
-                title: '我的专家（创建 & 上架）',
-                subtitle: '管理我创建的专家/专家团，以及已聘用的常驻专家',
+                title: '我的专家（自建 & 已启用）',
+                subtitle: '管理我创建的专属专家/专家团，以及当前已启用的常驻专家',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const MyExpertsScreen()),
                 ),
@@ -1599,22 +1599,22 @@ class ChatChannelsScreen extends StatelessWidget {
   }
 }
 
-/// 二级页：1:1 对齐 WorkBuddy《专家 · 技能 · 连接器》三合一广场（含 4 大专题横滑卡、专家/专家团切换、综合/最热/最新排序、14 类领域筛选、响应式卡片网格与「我的专家」入口）
+/// 二级页：对齐 WorkBuddy《专家 · 技能 · 连接器》三合一能力工作台（纯个人专家库、技能与连接器配置）
 class SkillsMarketScreen extends StatelessWidget {
   const SkillsMarketScreen({super.key});
 
-  void _openCreateSkillModal(BuildContext context, SamesoulAppState state, {required bool isCommunity}) {
-    final slugCtrl = TextEditingController(text: isCommunity ? 'arxiv-daily-digest' : 'client-visit-brief');
-    final titleCtrl = TextEditingController(text: isCommunity ? '社区精选：arXiv 论文精读简报' : '客户拜访前 10 分钟速览');
+  void _openCreateSkillModal(BuildContext context, SamesoulAppState state, {required bool isLocalImport}) {
+    final slugCtrl = TextEditingController(text: isLocalImport ? 'arxiv-daily-digest' : 'client-visit-brief');
+    final titleCtrl = TextEditingController(text: isLocalImport ? '本地技能包：arXiv 论文精读简报' : '客户拜访前 10 分钟速览');
     final descCtrl = TextEditingController(
-      text: isCommunity
+      text: isLocalImport
           ? '每天早上从最新论文中筛出与你研究主题最相关的 3 篇，说明创新点与局限。'
           : '检测到拜访日程前 10 分钟，自动调取客户人物页与过往报价承诺播报到耳机。',
     );
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(isCommunity ? '安装社区技能' : '创建你的专属技能', style: SamesoulText.cardTitle),
+        title: Text(isLocalImport ? '导入本地技能包' : '创建你的专属技能', style: SamesoulText.cardTitle),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1641,9 +1641,9 @@ class SkillsMarketScreen extends StatelessWidget {
             onPressed: () {
               state.addNewSkill(slug: slugCtrl.text, title: titleCtrl.text, desc: descCtrl.text);
               Navigator.pop(ctx);
-              showSamesoulToast(context, '技能已安装并自动开启最小记忆隔离锁');
+              showSamesoulToast(context, '技能已导入并自动开启最小记忆隔离锁');
             },
-            child: Text(isCommunity ? '安装启用' : '创建'),
+            child: Text(isLocalImport ? '导入启用' : '创建'),
           ),
         ],
       ),
@@ -1715,7 +1715,7 @@ class SkillsMarketScreen extends StatelessWidget {
           else if (hubTab == 1)
             PopupMenuButton<String>(
               icon: const Icon(Icons.add_rounded, size: 24),
-              onSelected: (v) => _openCreateSkillModal(context, state, isCommunity: v == 'community'),
+              onSelected: (v) => _openCreateSkillModal(context, state, isLocalImport: v == 'local_import'),
               itemBuilder: (_) => const [
                 PopupMenuItem(
                   value: 'create',
@@ -1728,12 +1728,12 @@ class SkillsMarketScreen extends StatelessWidget {
                   ),
                 ),
                 PopupMenuItem(
-                  value: 'community',
+                  value: 'local_import',
                   child: Row(
                     children: [
-                      Icon(Icons.download_for_offline_outlined, size: 20),
+                      Icon(Icons.folder_open_rounded, size: 20),
                       SizedBox(width: 10),
-                      Text('安装社区技能'),
+                      Text('导入本地技能包'),
                     ],
                   ),
                 ),
@@ -1791,7 +1791,7 @@ class _WorkBuddyTopNavTab extends StatelessWidget {
   }
 }
 
-/// WorkBuddy「专家」广场主视图（1:1 复刻截图 2 & 3：4 张专题卡 + 专家/专家团 + 综合/最热/最新 + 14 类胶囊 + 响应式专家网格）
+/// WorkBuddy「专家」能力库主视图（4 张领域专题卡 + 专家/专家团 + 综合/最热/最新 + 14 类胶囊 + 响应式专家网格）
 class _WorkBuddyExpertPlazaView extends StatelessWidget {
   const _WorkBuddyExpertPlazaView({required this.state});
   final SamesoulAppState state;
@@ -1834,7 +1834,7 @@ class _WorkBuddyExpertPlazaView extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 4),
-                      Text('⚡ 热度 ${exp.heatText} · 🔒 记忆范围：${exp.scope}', style: SamesoulText.rowSubtitle),
+                      Text('⚡ 调用 ${exp.heatText} · 🔒 记忆范围：${exp.scope}', style: SamesoulText.rowSubtitle),
                     ],
                   ),
                 ),
@@ -1863,14 +1863,14 @@ class _WorkBuddyExpertPlazaView extends StatelessWidget {
               children: [
                 Expanded(
                   child: SamesoulButton(
-                    label: exp.enabled ? '✓ 已聘用（点击停用）' : '+ 立即聘用加入我的专家',
+                    label: exp.enabled ? '✓ 已启用（点击停用）' : '+ 立即启用并加入我的专家',
                     primary: !exp.enabled,
                     onTap: () {
                       state.toggleExpertById(exp.id);
                       Navigator.pop(ctx);
                       showSamesoulToast(
                         context,
-                        exp.enabled ? '已聘用「${exp.name}」，可在《我的专家 → 我购买的》查看' : '已停用「${exp.name}」',
+                        exp.enabled ? '已启用「${exp.name}」，可在《我的专家 → 已启用的》查看' : '已停用「${exp.name}」',
                       );
                     },
                   ),
@@ -2175,7 +2175,7 @@ class _WorkBuddyExpertPlazaView extends StatelessWidget {
                           state.toggleExpertById(exp.id);
                           showSamesoulToast(
                             context,
-                            exp.enabled ? '已聘用「${exp.name}」' : '已取消聘用「${exp.name}」',
+                            exp.enabled ? '已启用「${exp.name}」' : '已停用「${exp.name}」',
                           );
                         },
                       ),
@@ -2245,8 +2245,8 @@ class _WorkBuddyExpertCard extends StatelessWidget {
                           ),
                           if (exp.spaceName != null)
                             SamesoulBadge.blue(exp.spaceName!)
-                          else if (exp.isPublished)
-                            const SamesoulBadge.ok('已上架'),
+                          else if (exp.isCreatedByMe)
+                            const SamesoulBadge.ok('自建'),
                         ],
                       ),
                       const SizedBox(height: 4),
@@ -2299,7 +2299,7 @@ class _WorkBuddyExpertCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(SamesoulRadius.pill),
                     ),
                     child: Text(
-                      exp.enabled ? '已启用' : '+ 聘用',
+                      exp.enabled ? '已启用' : '+ 启用',
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
@@ -2372,7 +2372,7 @@ class _WorkBuddySkillsTabView extends StatelessWidget {
                         runSpacing: 4,
                         children: [
                           Text(
-                            sk.isOfficial ? '官方' : '社区导入',
+                            sk.isOfficial ? '系统内置' : '自定义导入',
                             style: const TextStyle(fontSize: 11.5, color: SamesoulColors.mutedInk, fontWeight: FontWeight.w600),
                           ),
                           if (!sk.authorized)
@@ -2472,7 +2472,7 @@ class _WorkBuddyConnectorsInlineView extends StatelessWidget {
   }
 }
 
-/// 二级页：1:1 复刻 WorkBuddy 截图 1 红框《我的专家》（← 我的专家 + 搜索我创建的专家 + ↗ 去上架 + + 创建专家 + 专家 0 / 专家团 0 + 我创建的 / 我购买的）
+/// 二级页：《我的专家》（保留「+ 创建专家」与「我创建的 | 已启用的」个人专家管理）
 class MyExpertsScreen extends StatelessWidget {
   const MyExpertsScreen({super.key});
 
@@ -2566,7 +2566,7 @@ class MyExpertsScreen extends StatelessWidget {
                   isTeam: isTeam,
                 );
                 Navigator.pop(ctx);
-                showSamesoulToast(context, '创建成功！点击「↗ 去上架」即可发布至专家广场 · 亲密度 +15');
+                showSamesoulToast(context, '创建成功！已自动启用并开启最小记忆隔离锁 · 亲密度 +15');
               },
               child: const Text('立即创建'),
             ),
@@ -2580,7 +2580,7 @@ class MyExpertsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = SamesoulScope.of(context);
     final sourcePool = state.experts.where((e) {
-      return state.myExpertsShowPurchased ? e.enabled : e.isCreatedByMe;
+      return state.myExpertsShowEnabled ? e.enabled : e.isCreatedByMe;
     }).toList();
 
     final q = state.myExpertsSearchQuery.trim().toLowerCase();
@@ -2597,34 +2597,6 @@ class MyExpertsScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('我的专家', style: SamesoulText.sectionHeader),
         actions: [
-          // 复刻截图 1 红框右上角：「↗ 去上架」白底描边按钮 + 「+ 创建专家」纯黑按钮
-          GestureDetector(
-            onTap: () {
-              final count = state.publishMyExperts();
-              if (count > 0) {
-                showSamesoulToast(context, '🚀 已成功将 $count 位自建专家上架至专家广场 · 亲密度 +20');
-              } else {
-                showSamesoulToast(context, '请先点击右侧「+ 创建专家」，创建后即可一键上架分享');
-              }
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFD8DCE3)),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.north_east_rounded, size: 15, color: SamesoulColors.ink),
-                  SizedBox(width: 4),
-                  Text('去上架', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: SamesoulColors.ink)),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
           Padding(
             padding: const EdgeInsets.only(right: 14),
             child: GestureDetector(
@@ -2663,7 +2635,7 @@ class MyExpertsScreen extends StatelessWidget {
               onChanged: state.setMyExpertsSearch,
               decoration: InputDecoration(
                 icon: const Icon(Icons.search_rounded, size: 18, color: SamesoulColors.mutedInk),
-                hintText: state.myExpertsShowPurchased ? '搜索我已购买 / 聘用的专家...' : '搜索我创建的专家...',
+                hintText: state.myExpertsShowEnabled ? '搜索我已启用的专家...' : '搜索我创建的专家...',
                 hintStyle: const TextStyle(fontSize: 13, color: SamesoulColors.mutedInk),
                 border: InputBorder.none,
                 isDense: true,
@@ -2673,7 +2645,7 @@ class MyExpertsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 16),
 
-          // 二级状态栏（1:1 复刻截图 1：左侧 `专家 0  专家团 0` + 右侧 `我创建的 | 我购买的`）
+          // 二级状态栏：左侧 `专家 0  专家团 0` + 右侧 `我创建的 | 已启用的`
           Row(
             children: [
               _CountTabButton(
@@ -2700,37 +2672,37 @@ class MyExpertsScreen extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     GestureDetector(
-                      onTap: () => state.setMyExpertsPurchasedTab(false),
+                      onTap: () => state.setMyExpertsEnabledTab(false),
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                         decoration: BoxDecoration(
-                          color: !state.myExpertsShowPurchased ? Colors.white : Colors.transparent,
+                          color: !state.myExpertsShowEnabled ? Colors.white : Colors.transparent,
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
                           '我创建的',
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight: !state.myExpertsShowPurchased ? FontWeight.w700 : FontWeight.w500,
-                            color: !state.myExpertsShowPurchased ? SamesoulColors.ink : SamesoulColors.secondaryInk,
+                            fontWeight: !state.myExpertsShowEnabled ? FontWeight.w700 : FontWeight.w500,
+                            color: !state.myExpertsShowEnabled ? SamesoulColors.ink : SamesoulColors.secondaryInk,
                           ),
                         ),
                       ),
                     ),
                     GestureDetector(
-                      onTap: () => state.setMyExpertsPurchasedTab(true),
+                      onTap: () => state.setMyExpertsEnabledTab(true),
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                         decoration: BoxDecoration(
-                          color: state.myExpertsShowPurchased ? Colors.white : Colors.transparent,
+                          color: state.myExpertsShowEnabled ? Colors.white : Colors.transparent,
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          '我购买的',
+                          '已启用的',
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight: state.myExpertsShowPurchased ? FontWeight.w700 : FontWeight.w500,
-                            color: state.myExpertsShowPurchased ? SamesoulColors.ink : SamesoulColors.secondaryInk,
+                            fontWeight: state.myExpertsShowEnabled ? FontWeight.w700 : FontWeight.w500,
+                            color: state.myExpertsShowEnabled ? SamesoulColors.ink : SamesoulColors.secondaryInk,
                           ),
                         ),
                       ),
@@ -2759,23 +2731,23 @@ class MyExpertsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    state.myExpertsShowPurchased
-                        ? '暂未聘用${state.myExpertsFilterTeams ? "专家团" : "专家"}'
+                    state.myExpertsShowEnabled
+                        ? '暂未启用${state.myExpertsFilterTeams ? "专家团" : "专家"}'
                         : '你还没有创建过专属${state.myExpertsFilterTeams ? "专家团" : "专家"}',
                     style: SamesoulText.cardTitle,
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    '可以把你的工作流SOP封装为专属专家，挂载🔒记忆隔离锁，或上架到广场分享',
+                    '可以把你的工作流 SOP 封装为个人专属专家，并挂载 🔒 最小记忆隔离锁',
                     textAlign: TextAlign.center,
                     style: SamesoulText.rowSubtitle,
                   ),
                   const SizedBox(height: 16),
                   SamesoulButton(
-                    label: state.myExpertsShowPurchased ? '去专家广场挑选' : '+ 立即创建第一个专家',
+                    label: state.myExpertsShowEnabled ? '去预设专家库启用' : '+ 立即创建第一个专家',
                     primary: true,
                     onTap: () {
-                      if (state.myExpertsShowPurchased) {
+                      if (state.myExpertsShowEnabled) {
                         Navigator.pop(context);
                       } else {
                         _openCreateExpertDialog(context, state);

@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:samesoul_3_0/main.dart';
 
 void main() {
-  testWidgets('Samesoul 3.0 Today-aligned 5-tab floating dock, task marketplace, memory folders, and intimacy hub', (tester) async {
+  testWidgets('Samesoul 3.0 Today-aligned 5-tab floating dock, task templates, memory folders, and intimacy hub', (tester) async {
     tester.view.physicalSize = const Size(428, 926);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -19,7 +19,7 @@ void main() {
     expect(find.text('小同'), findsWidgets);
     expect(find.text('新消息'), findsOneWidget);
 
-    // 切换至「任务」页，验证 11 大类任务模板广场与定时切换
+    // 切换至「任务」页，验证 10 大类个人任务模板库与定时切换
     await tester.tap(find.text('任务').last);
     await tester.pumpAndSettle();
     expect(find.text('试试这些任务'), findsOneWidget);

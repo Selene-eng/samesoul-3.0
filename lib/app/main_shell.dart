@@ -82,7 +82,7 @@ class _MainShellState extends State<MainShell> {
                 SamesoulRow(
                   leading: const Icon(Icons.crop_free_rounded, color: SamesoulColors.brandBlue),
                   title: '发送相册截图 / 轻敲手机背面分享',
-                  subtitle: '小红书餐厅收藏、机票账单自动核对家人忌口与日程',
+                  subtitle: '小红书餐厅收藏、机票账单自动核对同行人忌口与日程',
                   onTap: () {
                     Navigator.pop(ctx);
                     state.simulateMobileEntry('screenshot_todo');

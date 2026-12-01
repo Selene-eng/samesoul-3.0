@@ -235,7 +235,6 @@ class ExpertItem {
     required this.enabled,
     this.isTeam = false,
     this.isCreatedByMe = false,
-    this.isPublished = false,
     this.spaceName,
   });
   final String id;
@@ -249,10 +248,9 @@ class ExpertItem {
   final int createdOrder;
   final Color avatarBg;
   final String avatarEmoji;
-  bool enabled; // true = 已聘用 / 我购买的(已启用)
+  bool enabled; // true = 已启用
   final bool isTeam; // true = 专家团, false = 单人专家
   final bool isCreatedByMe;
-  bool isPublished;
   String? spaceName;
 }
 
@@ -406,7 +404,6 @@ class SamesoulAppState extends ChangeNotifier {
     '生活',
     '信息',
     '财务',
-    '家庭',
     '学习',
     '人际',
     '兴趣',
@@ -442,7 +439,7 @@ class SamesoulAppState extends ChangeNotifier {
   late List<MemoryFolder> memoryFolders;
   late List<DocItem> docs;
 
-  // Tab 4: 我的（Agent 身份 + 会员用量 + 亲密度 + 连接中心 + 能力中心[9专家+技能市场] + 提醒规则 + 基础设置）
+  // Tab 4: 我的（Agent 身份 + 会员用量 + 亲密度 + 连接中心 + 能力中心[专家·技能·连接器] + 提醒规则 + 基础设置）
   String agentName = '小同';
   String userName = '小周';
   String userEmail = 'xiaozhou@samesoulai.com';
@@ -462,7 +459,7 @@ class SamesoulAppState extends ChangeNotifier {
   String expertSortBy = 'comprehensive'; // 'comprehensive' | 'hottest' | 'newest'
   String selectedExpertCategory = '全部';
   String expertSearchQuery = '';
-  bool myExpertsShowPurchased = false; // false: 我创建的 | true: 我购买的
+  bool myExpertsShowEnabled = false; // false: 我创建的 | true: 已启用的
   bool myExpertsFilterTeams = false; // false: 专家 | true: 专家团
   String myExpertsSearchQuery = '';
   bool dailyStationClaimed = false; // Buddy/小同加油站 每日领 100 积分
@@ -995,6 +992,13 @@ class SamesoulAppState extends ChangeNotifier {
         title: '新兴趣试水 & 节日准备清单',
         description: '每月挑一个低门槛新爱好；在重要节日前把礼物、订位和出行一次排清。',
       ),
+      TaskTemplateItem(
+        id: 'l11',
+        category: '生活',
+        icon: Icons.pets_rounded,
+        title: '宠物健康提醒（猫咪酥酥）',
+        description: '集中管理宠物疫苗、驱虫、体检、用药和猫粮猫砂补货节点。',
+      ),
 
       // 5. 信息 (#888888888 124909, 130537, 130539, 130540)
       TaskTemplateItem(
@@ -1105,65 +1109,7 @@ class SamesoulAppState extends ChangeNotifier {
         description: '比较主要行业资金与估值驱动，检查基金和 ETF 费率、跟踪误差和重复暴露。',
       ),
 
-      // 7. 家庭 (#888888888 130531, 130532, 130533, 130535)
-      TaskTemplateItem(
-        id: 'fm1',
-        category: '家庭',
-        icon: Icons.calendar_month_outlined,
-        title: '家庭日程协调 & 家务分工',
-        description: '提前发现家人安排之间的冲突，按每个人空闲时间分配做饭、清洁和采购。',
-      ),
-      TaskTemplateItem(
-        id: 'fm2',
-        category: '家庭',
-        icon: Icons.local_shipping_outlined,
-        title: '全家快递汇总 & 家庭采购清单',
-        description: '把全家在途包裹、取件码集中到一条消息，根据一周菜单生成去重采购清单。',
-      ),
-      TaskTemplateItem(
-        id: 'fm3',
-        category: '家庭',
-        icon: Icons.soup_kitchen_outlined,
-        title: '家庭晚餐计划 & 家校接送摘要',
-        description: '结合营养与家里食材安排晚餐，从学校消息提取缴费、作业与接送时间。',
-      ),
-      TaskTemplateItem(
-        id: 'fm4',
-        category: '家庭',
-        icon: Icons.pets_rounded,
-        title: '宠物健康提醒（猫咪酥酥）',
-        description: '集中管理宠物疫苗、驱虫、体检、用药和猫粮猫砂补货节点。',
-      ),
-      TaskTemplateItem(
-        id: 'fm5',
-        category: '家庭',
-        icon: Icons.phone_in_talk_outlined,
-        title: '父母近况联系 & 家人复诊体检',
-        description: '久未联系父母时给出自然话题，跟踪家人复诊用药节点并错开安排体检。',
-      ),
-      TaskTemplateItem(
-        id: 'fm6',
-        category: '家庭',
-        icon: Icons.receipt_outlined,
-        title: '家庭账单检查 & 消费小结',
-        description: '汇总水电网、物业和家庭订阅，把异常、涨价与即将到期的项目挑出来。',
-      ),
-      TaskTemplateItem(
-        id: 'fm7',
-        category: '家庭',
-        icon: Icons.home_repair_service_outlined,
-        title: '家庭维修跟进 & 智能设备检查',
-        description: '持续跟踪物业维修安装工单，找出离线、低电量和长期异常的家庭设备。',
-      ),
-      TaskTemplateItem(
-        id: 'fm8',
-        category: '家庭',
-        icon: Icons.photo_library_outlined,
-        title: '伴侣约会计划 & 家庭照片整理',
-        description: '从两人空档安排约会，把近期全家照片去重按人物和事件归档保存。',
-      ),
-
-      // 8. 学习
+      // 7. 学习
       TaskTemplateItem(
         id: 'st1',
         category: '学习',
@@ -1242,6 +1188,13 @@ class SamesoulAppState extends ChangeNotifier {
         icon: Icons.diversity_3_outlined,
         title: '聚会邀请草稿 & 人际关系回顾',
         description: '把时间地点写成好确认的邀请，汇总重要互动与未完成承诺不做空泛分析。',
+      ),
+      TaskTemplateItem(
+        id: 'sc9',
+        category: '人际',
+        icon: Icons.phone_in_talk_outlined,
+        title: '长辈近况联系 & 关怀提醒',
+        description: '久未联系父母长辈时给出自然开场话题，记录对方饮食偏好与重要提醒节点。',
       ),
 
       // 10. 兴趣 (#888888888 130551, 130553, 130555)
@@ -1508,7 +1461,7 @@ class SamesoulAppState extends ChangeNotifier {
       PersonWiki(
         id: 'p_mom',
         name: '妈妈',
-        role: '家人',
+        role: '长辈 · 母亲',
         summary: '饮食偏清淡、不太能吃辣；每年 12 月 2 日生日；近期需留意提醒血压复查。',
         promises: ['[提醒已设] 12 月 2 日生日前一周提醒选礼物', '[本周末] 带爸妈去吃安静的本帮菜'],
         timeline: [
@@ -2159,7 +2112,7 @@ class SamesoulAppState extends ChangeNotifier {
     expertSortBy = 'comprehensive';
     selectedExpertCategory = '全部';
     expertSearchQuery = '';
-    myExpertsShowPurchased = false;
+    myExpertsShowEnabled = false;
     myExpertsFilterTeams = false;
     myExpertsSearchQuery = '';
     dailyStationClaimed = false;
@@ -2409,20 +2362,6 @@ class SamesoulAppState extends ChangeNotifier {
         enabled: true,
       ),
       ExpertItem(
-        id: 'ss_family',
-        name: '家庭管家',
-        desc: '父母复诊用药、忌口偏好（免辣）、猫咪酥酥疫苗驱虫与生日准备。',
-        scope: '家人各自授权的范围',
-        category: '个人守护',
-        tags: ['家人关怀', '宠物健康', '纪念日'],
-        heatText: '83.7w',
-        heatScore: 83.7,
-        createdOrder: 9,
-        avatarBg: const Color(0xFFFFEDD5),
-        avatarEmoji: '🏡',
-        enabled: true,
-      ),
-      ExpertItem(
         id: 'ss_study',
         name: '学习陪练',
         desc: '备考倒排计划、概念类比通俗讲解与外语高频错题语境练习。',
@@ -2603,7 +2542,7 @@ class SamesoulAppState extends ChangeNotifier {
       RuleItem(title: '报价和截止日 → 提前两天备好草稿', source: '你两次说过「早点告诉我」', category: 'learned'),
       RuleItem(title: '天气变化 → 不提醒', source: '你两次没有理会', category: 'learned'),
       RuleItem(
-        title: '家人生日：提前一周提醒订餐厅与选礼物',
+        title: '长辈与挚友生日：提前一周提醒订餐厅与选礼物',
         source: '你回应过 1 次「提前一周说」，再有 1 次就定成规则',
         category: 'observing',
       ),
@@ -3368,8 +3307,8 @@ class SamesoulAppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setMyExpertsPurchasedTab(bool purchased) {
-    myExpertsShowPurchased = purchased;
+  void setMyExpertsEnabledTab(bool showEnabled) {
+    myExpertsShowEnabled = showEnabled;
     notifyListeners();
   }
 
@@ -3409,27 +3348,12 @@ class SamesoulAppState extends ChangeNotifier {
         enabled: true,
         isTeam: isTeam,
         isCreatedByMe: true,
-        isPublished: false,
       ),
     );
-    myExpertsShowPurchased = false;
+    myExpertsShowEnabled = false;
     myExpertsFilterTeams = isTeam;
     intimacyScore += 15;
     notifyListeners();
-  }
-
-  int publishMyExperts() {
-    int count = 0;
-    for (final e in experts) {
-      if (e.isCreatedByMe && !e.isPublished) {
-        e.isPublished = true;
-        e.heatText = '新上架 · 1.2k';
-        count++;
-      }
-    }
-    if (count > 0) intimacyScore += 20;
-    notifyListeners();
-    return count;
   }
 
   bool claimDailyStationPoints() {
