@@ -27104,7 +27104,7 @@ $S:2}
 A.atd.prototype={
 $1(a){var s=A.dn().b
 s=s==null?null:s.canvasKitBaseUrl
-return(s==null?"https://www.gstatic.com/flutter-canvaskit/0cd610717bde95fd88343c64f81c11ba4e5c0010/":s)+a},
+return(s==null?"canvaskit/":s)+a},
 $S:208}
 A.Iu.prototype={
 Vs(){var s=this.aaL(),r=$.bl.bu().ImageFilter.MakeColorFilter(s,null)
