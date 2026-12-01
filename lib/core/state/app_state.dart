@@ -239,6 +239,7 @@ class IntimacyQuest {
     required this.id,
     required this.title,
     required this.subtitle,
+    this.capNote,
     required this.points,
     this.completed = false,
     this.actionRoute,
@@ -246,9 +247,31 @@ class IntimacyQuest {
   final String id;
   final String title;
   final String subtitle;
+  final String? capNote;
   final int points;
   bool completed;
   final String? actionRoute;
+}
+
+class DeviceNodeItem {
+  DeviceNodeItem({
+    required this.id,
+    required this.deviceType, // 'android_main' | 'cloud_pc' | 'mac' | 'android_extra' | 'extension' | 'iphone' | 'wearable'
+    required this.title,
+    required this.connectTitle,
+    required this.statusText,
+    required this.capabilities,
+    this.connected = false,
+    this.isPrimaryAlwaysOn = false,
+  });
+  final String id;
+  final String deviceType;
+  final String title;
+  final String connectTitle;
+  final String statusText;
+  final String capabilities;
+  bool connected;
+  final bool isPrimaryAlwaysOn;
 }
 
 class AppConnectorEntry {
@@ -259,8 +282,10 @@ class AppConnectorEntry {
     required this.subtitle,
     required this.icon,
     required this.iconBg,
+    this.brandKey,
     this.connected = false,
     this.requiresParentFirst = false,
+    this.requiredDeviceId,
   });
   final String id;
   final String tier;
@@ -268,8 +293,10 @@ class AppConnectorEntry {
   final String subtitle;
   final IconData icon;
   final Color iconBg;
+  final String? brandKey;
   bool connected;
   final bool requiresParentFirst;
+  final String? requiredDeviceId;
 }
 
 class SkillMarketItem {
@@ -388,6 +415,7 @@ class SamesoulAppState extends ChangeNotifier {
   int intimacyScore = 820;
   late List<IntimacyQuest> intimacyQuests;
   String connectorTier = 'local'; // 'local' | 'cloud' | 'devices'
+  late List<DeviceNodeItem> deviceNodes;
   late List<AppConnectorEntry> appConnectors;
   late Map<String, bool> chatChannels;
   late List<ExpertItem> experts;
@@ -416,10 +444,17 @@ class SamesoulAppState extends ChangeNotifier {
   }
 
   int get pendingApprovalCount => approvals.where((a) => !a.resolved).length;
-  int get localConnectorCount => appConnectors.where((c) => c.tier == 'local').length;
+  int get activeDeviceCount => deviceNodes.where((d) => d.connected).length;
+  int get localConnectorCount => appConnectors.where((c) => c.tier == 'local').length; // 严丝合缝 7
   int get cloudConnectorCount => 68;
   int get deviceConnectorCount => 24;
   int get connectedTotalCount => appConnectors.where((c) => c.connected).length;
+
+  bool isDeviceUnlocked(AppConnectorEntry entry) {
+    if (!entry.requiresParentFirst) return true;
+    if (entry.requiredDeviceId == null) return false;
+    return deviceNodes.any((d) => d.id == entry.requiredDeviceId && d.connected);
+  }
 
   String get narrativePortrait => wikiPortrait;
 
@@ -1568,198 +1603,461 @@ class SamesoulAppState extends ChangeNotifier {
       ),
     ];
 
-    // Tab 4: 我的（融合亲密度 + 三端连接池 + 9位专家 + 技能市场 + 规则 + 基础设置）
+    // Tab 4: 我的（1:1 对齐上传截图：《设备》页 + 《连接应用：本机·7 | 云端·68 | 其他设备·24》 + 《亲密度》10项任务 + 《连接聊天工具》）
+    deviceNodes = [
+      DeviceNodeItem(
+        id: 'dev_vivo',
+        deviceType: 'android_main',
+        title: 'Vivo V2415A',
+        connectTitle: '本机 (Vivo V2415A)',
+        statusText: '本机 · 24 小时可用',
+        capabilities: '系统闹钟、日历、通知、轻敲背面截屏与端侧 15 秒本人声纹识别',
+        connected: true,
+        isPrimaryAlwaysOn: true,
+      ),
+      DeviceNodeItem(
+        id: 'dev_cloud_pc',
+        deviceType: 'cloud_pc',
+        title: '云电脑',
+        connectTitle: '云电脑沙盒',
+        statusText: '24 小时可用',
+        capabilities: '合上手机后台照常运行定时巡检、深度调研、网页比价与文档生成',
+        connected: true,
+        isPrimaryAlwaysOn: true,
+      ),
+      DeviceNodeItem(
+        id: 'dev_mac',
+        deviceType: 'mac',
+        title: '小周的 MacBook Pro',
+        connectTitle: '连接你的 Mac',
+        statusText: '桌面端在线 · 已解锁 Mac 与 Apple 应用',
+        capabilities: '支持屏幕自动化操作、访问 Mac 桌面/文稿目录，以及读取 Apple 日历/备忘录/邮件',
+        connected: false,
+      ),
+      DeviceNodeItem(
+        id: 'dev_android_2',
+        deviceType: 'android_extra',
+        title: '备用安卓手机',
+        connectTitle: '连接你的安卓手机',
+        statusText: '跨机消息与通知协同在线',
+        capabilities: '同步备用机验证码、快递取件码通知与工作通话纪要',
+        connected: false,
+      ),
+      DeviceNodeItem(
+        id: 'dev_browser_ext',
+        deviceType: 'extension',
+        title: 'Chrome / Edge 浏览器插件',
+        connectTitle: '连接浏览器插件',
+        statusText: '浏览器侧边栏协同已就绪',
+        capabilities: '一键总结当前网页、收藏文章入记忆库、复用已登录态跨站办事',
+        connected: false,
+      ),
+      DeviceNodeItem(
+        id: 'dev_iphone',
+        deviceType: 'iphone',
+        title: '小周的 iPhone',
+        connectTitle: '连接你的 iPhone',
+        statusText: 'iOS 协同在线 · 已同步健康与提醒事项',
+        capabilities: '同步 Apple 健康睡眠/HRV、iOS 提醒事项、备忘录与锁屏小组件闪念',
+        connected: false,
+      ),
+      // Samesoul 穿戴声纹硬件差异化补充
+      DeviceNodeItem(
+        id: 'dev_earbuds',
+        deviceType: 'wearable',
+        title: '蓝牙耳机（声纹闪念）',
+        connectTitle: '连接蓝牙耳机',
+        statusText: '已连接 · 捏一下录 5 秒闪念',
+        capabilities: '不掏手机直接交代待办，重要会议前 5 分钟耳边悄悄播报',
+        connected: true,
+      ),
+      DeviceNodeItem(
+        id: 'dev_watch',
+        deviceType: 'wearable',
+        title: 'Apple Watch / 智能手表',
+        connectTitle: '连接智能手表',
+        statusText: '已连接 · 睡眠与 HRV 实时守护',
+        capabilities: '同步昨晚睡眠、静息心率与 HRV 压力，手腕轻震不打扰',
+        connected: true,
+      ),
+      DeviceNodeItem(
+        id: 'dev_glasses',
+        deviceType: 'wearable',
+        title: 'Rokid AI 眼镜',
+        connectTitle: '连接 AI 眼镜',
+        statusText: '已开启「只记我说的」端侧声纹锁',
+        capabilities: '线下谈话自动过滤他人原话仅留概括，转写后原音频端侧即焚',
+        connected: true,
+      ),
+    ];
+
     intimacyQuests = [
       IntimacyQuest(
         id: 'q_mem',
-        title: '校准或更新我的档案',
-        subtitle: '每次确认身体页推测或编辑档案可获得积分 · 每天最多 3 次',
+        title: '记忆更新',
+        subtitle: '$agentName 每次更新对你的记忆时，你都会获得积分。',
+        capNote: '每天最多 3 次 · 每天最多 6 分',
         points: 2,
         actionRoute: 'mem_wiki',
       ),
       IntimacyQuest(
         id: 'q_cron',
-        title: '从任务广场启用新任务',
-        subtitle: '每添加一项日常研究或定时盯盘任务即可获得积分',
+        title: '创建定时任务',
+        subtitle: '每创建一个新的定时任务，即可获得积分。',
+        capNote: '每天最多 3 次 · 每天最多 30 分',
         points: 10,
         actionRoute: 'work_tasks',
       ),
       IntimacyQuest(
         id: 'q_done',
-        title: '兑现承诺或放行门禁',
-        subtitle: '每与小同协同完成一项待办或承诺即可获得积分',
-        points: 5,
+        title: '完成任务',
+        subtitle: '每当你与 $agentName 完成一项任务，即可获得积分。',
+        points: 1,
         actionRoute: 'work_today',
       ),
       IntimacyQuest(
         id: 'q_dev',
-        title: '连接穿戴或 Mac 桌面设备',
-        subtitle: '支持蓝牙耳机、手表、AI 眼镜或 Mac 电脑操作',
+        title: '连接新设备',
+        subtitle: '每连接一台新设备，即可获得积分。',
+        capNote: '最多 5 台设备 · 最多 100 分',
         points: 20,
-        actionRoute: 'conn_devices',
+        actionRoute: 'devices_screen',
       ),
       IntimacyQuest(
         id: 'q_chat',
-        title: '绑定微信转发等外部聊天渠道',
-        subtitle: '不打开 App 也能直接转发消息给小同',
+        title: '添加联系渠道',
+        subtitle: '每添加一个新的联系渠道，即可获得积分。',
+        capNote: '最多 3 个联系渠道 · 最多 60 分',
         points: 20,
-        completed: true,
         actionRoute: 'chat_channels',
       ),
       IntimacyQuest(
+        id: 'q_notify',
+        title: '开启通知',
+        subtitle: '允许 $agentName 向你发送通知，可获得一次性积分。',
+        points: 10,
+        actionRoute: 'settings_notify',
+      ),
+      IntimacyQuest(
+        id: 'q_app10',
+        title: '连接 10 个应用',
+        subtitle: '已连接应用达到 10 个时，可获得一次性积分。',
+        points: 30,
+        actionRoute: 'app_connectors',
+      ),
+      IntimacyQuest(
+        id: 'q_community',
+        title: '加入 Samesoul 社区',
+        subtitle: '加入用户共创社区，可获得一次性积分。',
+        points: 1,
+        actionRoute: 'chat_channels',
+      ),
+      IntimacyQuest(
+        id: 'q_app1',
+        title: '连接第一个应用',
+        subtitle: '首次连接一个应用，可获得一次性积分。',
+        points: 40,
+        completed: true,
+      ),
+      IntimacyQuest(
+        id: 'q_app3',
+        title: '连接 3 个应用',
+        subtitle: '已连接应用达到 3 个时，可获得一次性积分。',
+        points: 40,
+        completed: true,
+      ),
+      IntimacyQuest(
         id: 'q_app5',
-        title: '连接满 5 项服务与设备',
-        subtitle: '已达成里程碑一次性奖励',
+        title: '连接 5 个应用',
+        subtitle: '已连接应用达到 5 个时，可获得一次性积分。',
         points: 30,
         completed: true,
       ),
     ];
 
+    // 1:1 严格还原上传截图：《连接应用》三端（本机·7 | 云端·68 | 其他设备·24）
     appConnectors = [
+      // ================= 本机 · 7（1 个已授权 + 6 个可用 = 严格 7 项！）=================
       AppConnectorEntry(
-        id: 'loc_cal',
+        id: 'loc_alarm',
         tier: 'local',
-        name: '系统日历（只读 · 写入前问你）',
-        subtitle: '检查日程冲突，写入前必经门禁确认',
-        icon: Icons.calendar_today_rounded,
-        iconBg: const Color(0xFFDC2626),
+        name: '闹钟和计时器',
+        subtitle: '设置闹钟和计时器',
+        icon: Icons.alarm_rounded,
+        iconBg: const Color(0xFFC84B43),
+        brandKey: 'local_alarm',
         connected: true,
       ),
       AppConnectorEntry(
         id: 'loc_health',
         tier: 'local',
-        name: '系统健康 / Health Connect',
-        subtitle: '同步睡眠、静息心率、HRV 与步数至「身体页」',
+        name: 'Health Connect',
+        subtitle: '有了健康数据，我才能看懂睡眠与恢复状态',
         icon: Icons.favorite_rounded,
-        iconBg: const Color(0xFFEC4899),
-        connected: true,
+        iconBg: const Color(0xFFFFFFFF),
+        brandKey: 'health_connect',
+        connected: false,
       ),
       AppConnectorEntry(
-        id: 'loc_shot',
+        id: 'loc_usage',
         tier: 'local',
-        name: '系统分享面板 & 轻敲背面截屏',
-        subtitle: '相册截图、小红书收藏与订单一键提炼待办',
-        icon: Icons.crop_free_rounded,
-        iconBg: const Color(0xFF3B82F6),
-        connected: true,
+        name: '应用使用情况',
+        subtitle: '你的手机使用时间说明专注与作息节奏',
+        icon: Icons.web_asset_rounded,
+        iconBg: const Color(0xFF6B66A8),
+        brandKey: 'app_usage',
+        connected: false,
       ),
       AppConnectorEntry(
-        id: 'loc_alarm',
+        id: 'loc_cal',
         tier: 'local',
-        name: '闹钟、提醒事项与锁屏小组件',
-        subtitle: '锁屏 3 秒录闪念，重要节点准时唤醒',
-        icon: Icons.alarm_rounded,
-        iconBg: const Color(0xFFD96B52),
-        connected: true,
+        name: '日历',
+        subtitle: '知道你的日程安排，我才能提前排查冲突',
+        icon: Icons.calendar_today_rounded,
+        iconBg: const Color(0xFFC84B43),
+        brandKey: 'local_calendar',
+        connected: false,
       ),
       AppConnectorEntry(
         id: 'loc_contacts',
         tier: 'local',
-        name: '通讯录（仅匹配提及联系人）',
-        subtitle: '认清客户与家人称呼，自动关联「人物页」',
-        icon: Icons.perm_contact_calendar_rounded,
-        iconBg: const Color(0xFF10B981),
+        name: '通讯录',
+        subtitle: '认识你的联系人，帮你关联人物页与称呼',
+        icon: Icons.perm_contact_calendar_outlined,
+        iconBg: const Color(0xFF66ADA9),
+        brandKey: 'local_contacts',
         connected: false,
       ),
       AppConnectorEntry(
         id: 'loc_gps',
         tier: 'local',
-        name: '位置与出发路况',
-        subtitle: '雨天或堵车时提前提醒赴约出发',
-        icon: Icons.location_on_rounded,
-        iconBg: const Color(0xFF0EA5E9),
+        name: '位置',
+        subtitle: 'GPS 和地理位置',
+        icon: Icons.location_on_outlined,
+        iconBg: const Color(0xFF5A8DC2),
+        brandKey: 'local_location',
         connected: false,
       ),
       AppConnectorEntry(
-        id: 'cld_wx',
-        tier: 'cloud',
-        name: '微信服务号「转发即记」',
-        subtitle: '群聊记录、长语音、发票合并转发即提炼承诺',
-        icon: Icons.chat_rounded,
-        iconBg: const Color(0xFF22C55E),
-        connected: true,
+        id: 'loc_notify',
+        tier: 'local',
+        name: '通知',
+        subtitle: '查看和管理通知',
+        icon: Icons.notifications_none_rounded,
+        iconBg: const Color(0xFF6B66A8),
+        brandKey: 'local_notify',
+        connected: false,
       ),
+
+      // ================= 云端 · 68（2 个已授权 Gmail / Google 日历 + 可用列表）=================
       AppConnectorEntry(
         id: 'cld_gmail',
         tier: 'cloud',
-        name: 'Gmail / 企业邮箱（按标签局部授权）',
-        subtitle: '盯重要回信与退信异常，自动预拟跟进草稿',
+        name: 'Gmail',
+        subtitle: '连接 Gmail，让 $agentName 帮你整理重要邮件与退信',
         icon: Icons.mail_rounded,
-        iconBg: const Color(0xFFEF4444),
+        iconBg: const Color(0xFFFFFFFF),
+        brandKey: 'gmail',
         connected: true,
       ),
       AppConnectorEntry(
-        id: 'cld_lark',
+        id: 'cld_gcal',
         tier: 'cloud',
-        name: '飞书 / 钉钉 / 腾讯文档',
-        subtitle: '读取工作文档日程、提取项目截止日',
-        icon: Icons.workspaces_rounded,
-        iconBg: const Color(0xFF06B6D4),
-        connected: false,
+        name: 'Google 日历',
+        subtitle: '帮你查看日程、寻找空档和准备会议',
+        icon: Icons.calendar_month_rounded,
+        iconBg: const Color(0xFFFFFFFF),
+        brandKey: 'gcal',
+        connected: true,
       ),
       AppConnectorEntry(
         id: 'cld_m365',
         tier: 'cloud',
-        name: 'Microsoft 365 / Notion',
-        subtitle: '双向同步知识库资料与跨团队日历',
+        name: 'Microsoft 365',
+        subtitle: '接入 Outlook、日历、OneDrive 与办公文档',
         icon: Icons.grid_view_rounded,
-        iconBg: const Color(0xFFF59E0B),
+        iconBg: const Color(0xFFFFFFFF),
+        brandKey: 'm365',
         connected: false,
       ),
       AppConnectorEntry(
-        id: 'dev_earbuds',
-        tier: 'devices',
-        name: '蓝牙耳机',
-        subtitle: '不掏手机长按录闪念、重要提醒耳边悄悄播',
-        icon: Icons.headphones_rounded,
-        iconBg: const Color(0xFF1E293B),
-        connected: true,
-      ),
-      AppConnectorEntry(
-        id: 'dev_watch',
-        tier: 'devices',
-        name: 'Apple Watch / 智能手表',
-        subtitle: '心率、睡眠、HRV 感知与手腕轻提醒',
-        icon: Icons.watch_rounded,
-        iconBg: const Color(0xFF0F766E),
-        connected: true,
-      ),
-      AppConnectorEntry(
-        id: 'dev_glasses',
-        tier: 'devices',
-        name: 'Rokid 眼镜',
-        subtitle: '线下随身拾音（支持只记我说的）与拍照识图',
-        icon: Icons.visibility_rounded,
-        iconBg: const Color(0xFF4F46E5),
-        connected: true,
-      ),
-      AppConnectorEntry(
-        id: 'dev_speaker',
-        tier: 'devices',
-        name: '客厅音箱',
-        subtitle: '声纹认人，一家人各用各的记忆与提醒',
-        icon: Icons.speaker_rounded,
-        iconBg: const Color(0xFF7C3AED),
+        id: 'cld_discord',
+        tier: 'cloud',
+        name: 'Discord',
+        subtitle: '连接账号和身份信息',
+        icon: Icons.discord_rounded,
+        iconBg: const Color(0xFFFFFFFF),
+        brandKey: 'discord',
         connected: false,
+      ),
+      AppConnectorEntry(
+        id: 'cld_gdrive',
+        tier: 'cloud',
+        name: 'Google 云盘',
+        subtitle: '让 $agentName 帮你查找文件与归档报告',
+        icon: Icons.add_to_drive_rounded,
+        iconBg: const Color(0xFFFFFFFF),
+        brandKey: 'gdrive',
+        connected: false,
+      ),
+      AppConnectorEntry(
+        id: 'cld_x',
+        tier: 'cloud',
+        name: 'X',
+        subtitle: '读到你的动态和互动，追踪关注的行业动态',
+        icon: Icons.close_rounded,
+        iconBg: const Color(0xFFFFFFFF),
+        brandKey: 'x_twitter',
+        connected: false,
+      ),
+      AppConnectorEntry(
+        id: 'cld_gcontacts',
+        tier: 'cloud',
+        name: 'Google 通讯录',
+        subtitle: '让 $agentName 帮你查找联系人与同步称呼',
+        icon: Icons.person_rounded,
+        iconBg: const Color(0xFFFFFFFF),
+        brandKey: 'gcontacts',
+        connected: false,
+      ),
+      AppConnectorEntry(
+        id: 'cld_notion',
+        tier: 'cloud',
+        name: 'Notion',
+        subtitle: '双向同步个人知识库页面与数据库笔记',
+        icon: Icons.notes_rounded,
+        iconBg: const Color(0xFFFFFFFF),
+        brandKey: 'notion',
+        connected: false,
+      ),
+      AppConnectorEntry(
+        id: 'cld_lark',
+        tier: 'cloud',
+        name: '飞书 / 钉钉云文档',
+        subtitle: '读取协作文档日程、提取项目截止日',
+        icon: Icons.workspaces_rounded,
+        iconBg: const Color(0xFF06B6D4),
+        connected: false,
+      ),
+
+      // ================= 其他设备 · 24（对齐上传图 5：Apple 全家桶 + Mac 电脑操作/桌面/文稿，默认「需先连接」）=================
+      AppConnectorEntry(
+        id: 'dev_apple_cal',
+        tier: 'devices',
+        name: 'Apple 日历',
+        subtitle: '知道你的日程安排，跨端同步会议与提醒',
+        icon: Icons.calendar_today_rounded,
+        iconBg: const Color(0xFFFFFFFF),
+        brandKey: 'apple_cal',
+        connected: false,
+        requiresParentFirst: true,
+        requiredDeviceId: 'dev_mac',
+      ),
+      AppConnectorEntry(
+        id: 'dev_apple_contacts',
+        tier: 'devices',
+        name: 'Apple 通讯录',
+        subtitle: '认识你的联系人，补全人物关系与生日',
+        icon: Icons.account_circle_outlined,
+        iconBg: const Color(0xFFE5E2DC),
+        brandKey: 'apple_contacts',
+        connected: false,
+        requiresParentFirst: true,
+        requiredDeviceId: 'dev_mac',
+      ),
+      AppConnectorEntry(
+        id: 'dev_apple_mail',
+        tier: 'devices',
+        name: 'Apple 邮件',
+        subtitle: '帮你盯着邮件里需要回复、确认或行动的事',
+        icon: Icons.mail_rounded,
+        iconBg: const Color(0xFF2E8AF6),
+        brandKey: 'apple_mail',
+        connected: false,
+        requiresParentFirst: true,
+        requiredDeviceId: 'dev_mac',
+      ),
+      AppConnectorEntry(
+        id: 'dev_apple_notes',
+        tier: 'devices',
+        name: 'Apple 备忘录',
+        subtitle: '读到你的备忘录，把零散闪念归入记忆文件夹',
+        icon: Icons.sticky_note_2_outlined,
+        iconBg: const Color(0xFFFFFFFF),
+        brandKey: 'apple_notes',
+        connected: false,
+        requiresParentFirst: true,
+        requiredDeviceId: 'dev_mac',
+      ),
+      AppConnectorEntry(
+        id: 'dev_apple_reminders',
+        tier: 'devices',
+        name: 'Apple 提醒事项',
+        subtitle: '你的待办我来追踪与准时唤醒',
+        icon: Icons.format_list_bulleted_rounded,
+        iconBg: const Color(0xFFFFFFFF),
+        brandKey: 'apple_reminders',
+        connected: false,
+        requiresParentFirst: true,
+        requiredDeviceId: 'dev_mac',
       ),
       AppConnectorEntry(
         id: 'dev_mac_gui',
         tier: 'devices',
-        name: 'Mac 电脑操作（桌面与浏览器自动化）',
-        subtitle: '对标 Linger：操作已登录浏览器填表与跨软件办事',
-        icon: Icons.desktop_mac_rounded,
-        iconBg: const Color(0xFF475569),
+        name: 'Mac 电脑操作',
+        subtitle: '屏幕自动化和界面跨软件办事',
+        icon: Icons.ads_click_rounded,
+        iconBg: const Color(0xFF7B7F87),
+        brandKey: 'mac_gui',
         connected: false,
+        requiresParentFirst: true,
+        requiredDeviceId: 'dev_mac',
+      ),
+      AppConnectorEntry(
+        id: 'dev_mac_desktop',
+        tier: 'devices',
+        name: 'Mac 桌面',
+        subtitle: '让 $agentName 访问你桌面上的散落文件并归档',
+        icon: Icons.desktop_windows_rounded,
+        iconBg: const Color(0xFFFFFFFF),
+        brandKey: 'mac_desktop',
+        connected: false,
+        requiresParentFirst: true,
+        requiredDeviceId: 'dev_mac',
+      ),
+      AppConnectorEntry(
+        id: 'dev_mac_docs',
+        tier: 'devices',
+        name: 'Mac 文稿',
+        subtitle: '让 $agentName 访问你文稿目录的项目资料',
+        icon: Icons.description_rounded,
+        iconBg: const Color(0xFFFFFFFF),
+        brandKey: 'mac_docs',
+        connected: false,
+        requiresParentFirst: true,
+        requiredDeviceId: 'dev_mac',
+      ),
+      AppConnectorEntry(
+        id: 'dev_browser_tabs',
+        tier: 'devices',
+        name: '浏览器已打开标签页',
+        subtitle: '读取当前研究页面与已登录网页上下文',
+        icon: Icons.web_rounded,
+        iconBg: const Color(0xFFFFFFFF),
+        brandKey: 'browser_ext',
+        connected: false,
+        requiresParentFirst: true,
+        requiredDeviceId: 'dev_browser_ext',
       ),
     ];
 
     chatChannels = {
-      'WeChat（微信服务号转发 & 提醒）': true,
-      '专属转发邮箱 (xiaozhou@in.samesoulai.com)': true,
-      '企业微信客服号': false,
-      '飞书机器人 (Lark)': false,
       'Telegram': false,
+      'WeChat': false,
+      'Slack': false,
       'Discord': false,
+      '企业微信 (WeCom)': false,
+      '飞书 (Lark)': false,
     };
 
     experts = [
@@ -2567,11 +2865,33 @@ class SamesoulAppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void toggleDeviceNode(String id) {
+    for (final d in deviceNodes) {
+      if (d.id == id && !d.isPrimaryAlwaysOn) {
+        d.connected = !d.connected;
+        if (d.connected) {
+          intimacyScore += 20;
+          for (final q in intimacyQuests) {
+            if (q.id == 'q_dev') q.completed = true;
+          }
+        }
+      }
+    }
+    notifyListeners();
+  }
+
   void toggleAppConnector(String id) {
     for (final c in appConnectors) {
       if (c.id == id) {
         c.connected = !c.connected;
-        if (c.connected) intimacyScore += 20;
+        if (c.connected) {
+          intimacyScore += 20;
+          if (connectedTotalCount >= 10) {
+            for (final q in intimacyQuests) {
+              if (q.id == 'q_app10') q.completed = true;
+            }
+          }
+        }
       }
     }
     notifyListeners();

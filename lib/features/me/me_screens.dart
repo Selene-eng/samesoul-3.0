@@ -3,7 +3,7 @@ import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
 
-/// Tab 4：小同主页与配置中枢（1:1 融合 Today 截图 #33–#50：邮戳会员卡 + 亲密度 + 三端连接应用 + 连接聊天工具 + 技能市场 + Dreaming 规则 + 思考模式与后台保活）
+/// Tab 4：小同主页与配置中枢（完整对齐《设备》《连接应用：本机·7/云端·68/其他设备·24》《亲密度》《连接聊天工具》《技能与专家》《完整设置》）
 class MeTab extends StatelessWidget {
   const MeTab({super.key});
 
@@ -38,9 +38,9 @@ class MeTab extends StatelessWidget {
     final activeRulesCount = state.rules.where((r) => r.category != 'observing' && r.enabled).length;
     final observingCount = state.rules.where((r) => r.category == 'observing').length;
     final modeLabel = switch (state.thinkingMode) {
-      'fast' => '快速（端侧响应优先）',
-      'performance' => '性能（旗舰模型 + 云端沙盒）',
-      _ => '平衡（智能端云路由）',
+      'fast' => '快速（响应速度优先）',
+      'performance' => '性能（旗舰模型 + 云电脑）',
+      _ => '平衡（自动选用合适模型）',
     };
 
     return SafeArea(
@@ -83,115 +83,16 @@ class MeTab extends StatelessWidget {
           ),
           const SizedBox(height: 14),
 
-          // 1. 明信片邮戳感 Pro 会员卡（复刻截图 #46 / #47 质感）
-          Container(
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFFF6F8FE), Color(0xFFFCF3E8)],
-              ),
-              borderRadius: BorderRadius.circular(SamesoulRadius.lg),
-              border: Border.all(color: Colors.white, width: 1.4),
-              boxShadow: SamesoulShadow.card,
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                Stack(
-                  children: [
-                    Positioned(
-                      right: -14,
-                      top: -14,
-                      child: Container(
-                        width: 112,
-                        height: 112,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(color: const Color(0x262F7DE1), width: 1.5),
-                        ),
-                        alignment: Alignment.center,
-                        child: const Text(
-                          'SAMESOUL\n3.0 STAMP',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Color(0x382F7DE1)),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 22, 18, 16),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        state.userName,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: SamesoulText.cardTitle,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    SamesoulBadge(
-                                      state.vipTier,
-                                      bg: const Color(0xFFEDE9FE),
-                                      fg: const Color(0xFF5B21B6),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Text(state.userEmail, style: SamesoulText.rowSubtitle),
-                              ],
-                            ),
-                          ),
-                          const Text('2026.12.1', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: SamesoulColors.secondaryInk)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                Container(
-                  color: Colors.white.withValues(alpha: 0.72),
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              '7 天免费试用 · 端侧日常感知 0 额度消耗',
-                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: SamesoulColors.vipGold),
-                            ),
-                            Text(
-                              '全部 Pro 沙盒已开启 · 月度余量 ${(state.monthlyQuotaRemain * 100).round()}%',
-                              style: const TextStyle(fontSize: 11.5, color: SamesoulColors.secondaryInk),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      SamesoulButton(
-                        label: '管理',
-                        primary: true,
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => const FullSettingsScreen()),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+          // 1. 明信片邮戳感 Pro 会员卡
+          _PostcardMembershipCard(
+            state: state,
+            onManageTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const FullSettingsScreen()),
             ),
           ),
           const SizedBox(height: 12),
 
-          // 2. 亲密度成长卡片（点击进入截图 #33–#35 亲密度积分任务页）
+          // 2. 亲密度成长卡片
           SamesoulCard(
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const IntimacyScreen()),
@@ -220,7 +121,7 @@ class MeTab extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 3),
-                      const Text('完成记忆更新、连接应用或定时任务可升至「相伴」', style: SamesoulText.rowSubtitle),
+                      const Text('记忆更新、创建定时任务或连接新设备可升至「相伴 (1,500分)」', style: SamesoulText.rowSubtitle),
                     ],
                   ),
                 ),
@@ -230,14 +131,22 @@ class MeTab extends StatelessWidget {
           ),
           const SizedBox(height: 16),
 
-          // 3. 连接与能力中心（对齐截图 #36–#45, #48–#50）
-          const SamesoulSectionLabel('生态连接与能力扩展'),
+          // 3. 设备、连接应用、聊天工具、能力中心、提醒规则（1:1 补齐独立《设备》入口！）
+          const SamesoulSectionLabel('设备连接与能力扩展'),
           SamesoulGroupedList(
             children: [
               SamesoulRow(
+                leading: const Icon(Icons.devices_rounded, color: SamesoulColors.ink),
+                title: '设备',
+                subtitle: '云电脑、手机和其他设备 · Vivo V2415A 与云电脑 24 小时可用',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const DevicesScreen()),
+                ),
+              ),
+              SamesoulRow(
                 leading: const Icon(Icons.apps_rounded, color: SamesoulColors.brandBlue),
                 title: '连接应用',
-                subtitle: '本机·${state.localConnectorCount} | 云端·${state.cloudConnectorCount} | 其他设备与 Mac·${state.deviceConnectorCount}（已连 ${state.connectedTotalCount} 项）',
+                subtitle: '本机·${state.localConnectorCount} | 云端·${state.cloudConnectorCount} | 其他设备·${state.deviceConnectorCount}（已授权 ${state.connectedTotalCount} 项）',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const AppConnectorsScreen()),
                 ),
@@ -245,15 +154,15 @@ class MeTab extends StatelessWidget {
               SamesoulRow(
                 leading: const Icon(Icons.forum_outlined, color: Color(0xFF16A34A)),
                 title: '连接聊天工具',
-                subtitle: '在微信、企业微信、飞书、Telegram、Discord 中使用${state.agentName}',
+                subtitle: '在微信、Telegram、Slack、Discord 中使用 ${state.agentName}',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const ChatChannelsScreen()),
                 ),
               ),
               SamesoulRow(
                 leading: const Icon(Icons.extension_outlined, color: Color(0xFF9333EA)),
-                title: '能力中心（9位专家 & 技能市场）',
-                subtitle: '全局管理 ${state.experts.length} 位专家、${state.skillsMarket.length} 项技能与🔒记忆隔离锁',
+                title: '能力中心（专家与技能）',
+                subtitle: '管理 ${state.experts.length} 位专家与 ${state.skillsMarket.length} 项 Skills 技能',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const SkillsMarketScreen()),
                 ),
@@ -261,7 +170,7 @@ class MeTab extends StatelessWidget {
               SamesoulRow(
                 leading: const Icon(Icons.tune_rounded, color: Color(0xFFD97706)),
                 title: '提醒规则（Dreaming 自进化）',
-                subtitle: '$activeRulesCount 条生效，$observingCount 条观察中（点不用自动学习分寸）',
+                subtitle: '$activeRulesCount 条生效，$observingCount 条观察中',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const RulesScreen()),
                 ),
@@ -270,13 +179,13 @@ class MeTab extends StatelessWidget {
           ),
           const SizedBox(height: 16),
 
-          // 4. 思考模式与系统保活设置（对齐截图 #44–#47）
-          const SamesoulSectionLabel('思考方式与后台守护'),
+          // 4. 思考模式与后台服务
+          const SamesoulSectionLabel('思考方式与系统设置'),
           SamesoulGroupedList(
             children: [
               SamesoulRow(
                 leading: const Icon(Icons.psychology_alt_outlined, color: SamesoulColors.ink),
-                title: '思考模式',
+                title: '设置（模式 · 用量 · 通知）',
                 subtitle: modeLabel,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const FullSettingsScreen()),
@@ -285,19 +194,11 @@ class MeTab extends StatelessWidget {
               SamesoulRow(
                 leading: const Icon(Icons.battery_charging_full_rounded, color: SamesoulColors.memoryGreen),
                 title: '后台优化',
-                subtitle: '电池无限制与后台数据保活，确保合上手机不断连',
+                subtitle: '允许无限制电池使用与无限制后台数据',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const BackgroundOptScreen()),
                 ),
               ),
-              SamesoulRow(
-                leading: const Icon(Icons.palette_outlined, color: SamesoulColors.brandBlue),
-                title: '外观配色与数据主权',
-                subtitle: '当前：${state.homeTheme.displayName} · 支持一键导出全部记忆文件夹',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const FullSettingsScreen()),
-                ),
-              ),
             ],
           ),
         ],
@@ -306,138 +207,700 @@ class MeTab extends StatelessWidget {
   }
 }
 
-/// 二级页：亲密度（1:1 复刻截图 #33–#35：默契 700 / 相伴 1,500 节点 + 如何积累积分卡片）
-class IntimacyScreen extends StatelessWidget {
-  const IntimacyScreen({super.key});
+/// 公共明信片邮戳感 Pro 会员卡组件（同时用于小同主页与设置页顶部，1:1 复刻截图 125721）
+class _PostcardMembershipCard extends StatelessWidget {
+  const _PostcardMembershipCard({required this.state, required this.onManageTap});
+  final SamesoulAppState state;
+  final VoidCallback onManageTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(SamesoulRadius.lg),
+        border: Border.all(color: Colors.white, width: 1.4),
+        boxShadow: SamesoulShadow.card,
+      ),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFFEEF3FC), Color(0xFFFCF4EA)],
+              ),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: Colors.white, width: 1.5),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              children: [
+                // 右侧邮戳圆章与波浪邮戳线（复刻截图）
+                Positioned(
+                  right: -12,
+                  top: 8,
+                  child: Container(
+                    width: 118,
+                    height: 118,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: const Color(0x368FAAC8), width: 1.6),
+                    ),
+                    padding: const EdgeInsets.all(8),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0x288FAAC8), width: 1.1),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Text(
+                        'Samesoul is\nyour day',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: Color(0x45738CA8)),
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 42, 18, 18),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    state.userName,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: SamesoulColors.ink),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2.5),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.85),
+                                    borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+                                    border: Border.all(color: const Color(0xFFE2E6EE)),
+                                  ),
+                                  child: Text(
+                                    state.vipTier,
+                                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: SamesoulColors.ink),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 5),
+                            Text(state.userEmail, style: const TextStyle(fontSize: 12.5, color: SamesoulColors.mutedInk)),
+                          ],
+                        ),
+                      ),
+                      const Text('2026.12.1', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: SamesoulColors.ink)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '7 天免费试用',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFFD9822B)),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        '全部 Pro 功能已开启。',
+                        style: TextStyle(fontSize: 12.5, color: SamesoulColors.mutedInk),
+                      ),
+                    ],
+                  ),
+                ),
+                GestureDetector(
+                  onTap: onManageTap,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1F2329),
+                      borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+                    ),
+                    child: const Text('管理', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 1:1 复刻上传图 1：独立二级页《设备》（Vivo V2415A + 云电脑 + 连接你的 Mac / 安卓手机 / 浏览器插件 / iPhone）
+class DevicesScreen extends StatelessWidget {
+  const DevicesScreen({super.key});
+
+  void _openDeviceSheet(BuildContext context, SamesoulAppState state, DeviceNodeItem dev) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: SamesoulColors.solidSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(SamesoulRadius.lg)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _DeviceArtwork(deviceType: dev.deviceType),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(dev.connected ? dev.title : dev.connectTitle, style: SamesoulText.cardTitle),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: dev.connected ? const Color(0xFF34C759) : SamesoulColors.mutedInk,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              dev.connected ? dev.statusText : '尚未配对连接',
+                              style: SamesoulText.rowSubtitle,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF5F7FB),
+                borderRadius: BorderRadius.circular(SamesoulRadius.md),
+              ),
+              child: Text('支持能力：${dev.capabilities}', style: SamesoulText.body),
+            ),
+            const SizedBox(height: 16),
+            if (dev.isPrimaryAlwaysOn)
+              SizedBox(
+                width: double.infinity,
+                child: SamesoulButton(
+                  label: '24 小时常驻运行中（关闭）',
+                  primary: true,
+                  onTap: () => Navigator.pop(ctx),
+                ),
+              )
+            else
+              Row(
+                children: [
+                  Expanded(
+                    child: SamesoulButton(
+                      label: dev.connected ? '断开该设备' : '立即配对连接 (+20分)',
+                      primary: !dev.connected,
+                      onTap: () {
+                        state.toggleDeviceNode(dev.id);
+                        Navigator.pop(ctx);
+                        if (dev.connected) {
+                          showSamesoulToast(
+                            context,
+                            dev.id == 'dev_mac'
+                                ? '已连接你的 Mac · 「其他设备·24」中的 Apple/Mac 应用已解锁！'
+                                : '已连接「${dev.title}」 · 亲密度 +20',
+                          );
+                        } else {
+                          showSamesoulToast(context, '已断开「${dev.title}」');
+                        }
+                      },
+                    ),
+                  ),
+                  if (!dev.connected && dev.id == 'dev_mac') ...[
+                    const SizedBox(width: 8),
+                    SamesoulButton(
+                      label: '连接并看应用',
+                      onTap: () {
+                        state.toggleDeviceNode(dev.id);
+                        state.setConnectorTier('devices');
+                        Navigator.pop(ctx);
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AppConnectorsScreen()));
+                      },
+                    ),
+                  ],
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = SamesoulScope.of(context);
+    final mainDevices = state.deviceNodes.where((d) => d.deviceType != 'wearable').toList();
+    final connectedMain = mainDevices.where((d) => d.connected).toList();
+    final moreMain = mainDevices.where((d) => !d.connected).toList();
+    final wearables = state.deviceNodes.where((d) => d.deviceType == 'wearable').toList();
+
     return SamesoulGradientScaffold(
-      appBar: AppBar(title: const Text('亲密度', style: SamesoulText.sectionHeader)),
+      appBar: AppBar(),
       body: ListView(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
         children: [
-          // 等级里程碑（对齐截图 #33）
-          Row(
-            children: [
-              Column(
-                children: [
-                  Container(
-                    width: 14,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      color: state.intimacyScore >= 700 ? SamesoulColors.brandBlue : Colors.white,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
-                    ),
-                  ),
-                  Container(width: 2, height: 52, color: Colors.white.withValues(alpha: 0.7)),
-                  Container(
-                    width: 14,
-                    height: 14,
-                    decoration: BoxDecoration(
-                      color: state.intimacyScore >= 1500 ? SamesoulColors.brandBlue : Colors.transparent,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
+          const Padding(
+            padding: EdgeInsets.only(left: 4),
+            child: Text('设备', style: SamesoulText.heroTitle),
+          ),
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Text('让${state.agentName}帮你操作以下设备', style: SamesoulText.rowSubtitle),
+          ),
+          const SizedBox(height: 18),
+
+          // 已连接主设备（Vivo V2415A + 云电脑，每张独立大圆角白底卡片）
+          for (final dev in connectedMain) ...[
+            GestureDetector(
+              onTap: () => _openDeviceSheet(context, state, dev),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.78),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: Colors.white, width: 1.2),
+                  boxShadow: SamesoulShadow.card,
+                ),
+                child: Row(
                   children: [
-                    SamesoulCard(
-                      color: SamesoulColors.solidSurface.withValues(alpha: 0.88),
-                      child: Row(
+                    _DeviceArtwork(deviceType: dev.deviceType),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.hub_outlined, color: SamesoulColors.brandBlue),
-                          const SizedBox(width: 10),
-                          const Expanded(child: Text('默契（已达成）', style: SamesoulText.rowTitle)),
-                          Text('当前 ${state.intimacyScore} / 700 积分', style: SamesoulText.rowSubtitle),
+                          Text(dev.title, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: SamesoulColors.ink)),
+                          const SizedBox(height: 5),
+                          Row(
+                            children: [
+                              Container(
+                                width: 7.5,
+                                height: 7.5,
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFF34C759),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  dev.statusText,
+                                  style: const TextStyle(fontSize: 13.5, color: SamesoulColors.secondaryInk),
+                                ),
+                              ),
+                            ],
+                          ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    SamesoulCard(
-                      color: SamesoulColors.glassCard,
-                      child: const Row(
-                        children: [
-                          Icon(Icons.auto_awesome_outlined, color: SamesoulColors.secondaryInk),
-                          SizedBox(width: 10),
-                          Expanded(child: Text('相伴', style: SamesoulText.rowTitle)),
-                          Text('1,500 积分', style: SamesoulText.rowSubtitle),
-                        ],
-                      ),
-                    ),
+                    const Icon(Icons.chevron_right_rounded, size: 24, color: SamesoulColors.secondaryInk),
                   ],
                 ),
               ),
+            ),
+          ],
+
+          // 连接更多设备（4 张独立大圆角白底卡片：Mac / 安卓手机 / 浏览器插件 / iPhone）
+          if (moreMain.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Padding(
+              padding: EdgeInsets.only(left: 4, bottom: 12),
+              child: Text('连接更多设备', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: SamesoulColors.secondaryInk)),
+            ),
+            for (final dev in moreMain)
+              GestureDetector(
+                onTap: () => _openDeviceSheet(context, state, dev),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.78),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: Colors.white, width: 1.2),
+                    boxShadow: SamesoulShadow.card,
+                  ),
+                  child: Row(
+                    children: [
+                      _DeviceArtwork(deviceType: dev.deviceType),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Text(
+                          dev.connectTitle,
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: SamesoulColors.ink),
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, size: 24, color: SamesoulColors.secondaryInk),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+
+          // Samesoul 差异化穿戴声纹硬件补充区
+          const SizedBox(height: 12),
+          const Padding(
+            padding: EdgeInsets.only(left: 4, bottom: 10),
+            child: Text('随身穿戴与端侧声纹硬件（Samesoul 专属）', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: SamesoulColors.secondaryInk)),
+          ),
+          SamesoulGroupedList(
+            children: [
+              for (final w in wearables)
+                SamesoulRow(
+                  leading: Icon(
+                    w.id == 'dev_earbuds'
+                        ? Icons.headphones_rounded
+                        : w.id == 'dev_watch'
+                            ? Icons.watch_rounded
+                            : Icons.visibility_rounded,
+                    color: SamesoulColors.brandBlue,
+                  ),
+                  title: w.title,
+                  subtitle: w.connected ? w.statusText : '点击配对连接',
+                  trailing: w.connected ? const SamesoulBadge.ok('在线') : const SamesoulBadge('连接'),
+                  onTap: () => _openDeviceSheet(context, state, w),
+                ),
             ],
           ),
-          const SizedBox(height: 22),
-          const Text('如何积累', style: SamesoulText.sectionHeader),
-          const SizedBox(height: 12),
-          for (final q in state.intimacyQuests) ...[
-            SamesoulCard(
-              color: SamesoulColors.solidSurface.withValues(alpha: 0.88),
-              onTap: () {
-                if (q.actionRoute == 'tasks' || q.actionRoute == 'work_tasks') {
-                  Navigator.pop(context);
-                  state.setTab(2);
-                } else if (q.actionRoute == 'memory' || q.actionRoute == 'mem_wiki') {
-                  Navigator.pop(context);
-                  state.setMemorySubTab(0);
-                } else if (q.actionRoute == 'today' || q.actionRoute == 'work_today') {
-                  Navigator.pop(context);
-                  state.setTab(1);
-                } else if (q.actionRoute == 'connectors_devices' || q.actionRoute == 'conn_devices') {
-                  state.setConnectorTier('devices');
-                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AppConnectorsScreen()));
-                } else if (q.actionRoute == 'chat_channels') {
-                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChatChannelsScreen()));
-                }
-              },
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(q.title, style: SamesoulText.rowTitle),
-                        const SizedBox(height: 4),
-                        Text(q.subtitle, style: SamesoulText.rowSubtitle),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(SamesoulRadius.pill),
-                    ),
-                    child: Text('+${q.points}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
-                  ),
-                  const SizedBox(width: 6),
-                  q.completed
-                      ? const Icon(Icons.check_circle_rounded, size: 19, color: SamesoulColors.brandBlue)
-                      : const Icon(Icons.chevron_right_rounded, size: 19, color: SamesoulColors.mutedInk),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
         ],
       ),
     );
   }
 }
 
-/// 二级页：连接应用（1:1 复刻截图 #36, #48–#50：本机·7 | 云端·68 | 其他设备·24 + 已授权 / 可用）
+/// 1:1 复刻上传图 1 的 5 款拟物硬件微缩插画（Vivo 手机 / 银色云电脑主机 / 彩屏 MacBook / 浏览器插件窗口 / 深蓝 iPhone）
+class _DeviceArtwork extends StatelessWidget {
+  const _DeviceArtwork({required this.deviceType});
+  final String deviceType;
+
+  @override
+  Widget build(BuildContext context) {
+    switch (deviceType) {
+      case 'android_main':
+      case 'android_extra':
+        return SizedBox(
+          width: 48,
+          height: 46,
+          child: Center(
+            child: Container(
+              width: 24,
+              height: 44,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(4.5),
+                border: Border.all(color: const Color(0xFF1A1D24), width: 1.8),
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF3B2667), Color(0xFFBC3B72), Color(0xFF1F122B)],
+                ),
+              ),
+              alignment: Alignment.topCenter,
+              child: Container(
+                margin: const EdgeInsets.only(top: 2),
+                width: 3,
+                height: 3,
+                decoration: const BoxDecoration(color: Colors.black, shape: BoxShape.circle),
+              ),
+            ),
+          ),
+        );
+      case 'cloud_pc':
+        return SizedBox(
+          width: 48,
+          height: 46,
+          child: Center(
+            child: Container(
+              width: 42,
+              height: 30,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(5),
+                gradient: const LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [Color(0xFF8E9299), Color(0xFFD5D8DC), Color(0xFF7A7E85)],
+                ),
+                border: Border.all(color: const Color(0xFF6B7078), width: 0.9),
+                boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 4, offset: Offset(0, 2))],
+              ),
+              alignment: Alignment.bottomCenter,
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Container(
+                width: 28,
+                height: 9,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF555960),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+          ),
+        );
+      case 'mac':
+        return SizedBox(
+          width: 48,
+          height: 46,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 42,
+                height: 27,
+                decoration: BoxDecoration(
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(3.5)),
+                  border: Border.all(color: const Color(0xFF1E2229), width: 1.8),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF2563EB), Color(0xFFEC4899), Color(0xFFF97316)],
+                  ),
+                ),
+              ),
+              Container(
+                width: 48,
+                height: 3.2,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF6B7280),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ],
+          ),
+        );
+      case 'extension':
+        return SizedBox(
+          width: 48,
+          height: 46,
+          child: Center(
+            child: Container(
+              width: 42,
+              height: 32,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF4F5F7),
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(color: const Color(0xFFD1D5DB)),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    height: 7,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFE5E7EB),
+                      borderRadius: BorderRadius.vertical(top: Radius.circular(4)),
+                    ),
+                    child: const Row(
+                      children: [
+                        CircleAvatar(radius: 1.6, backgroundColor: Color(0xFFEF4444)),
+                        SizedBox(width: 2.5),
+                        CircleAvatar(radius: 1.6, backgroundColor: Color(0xFFF59E0B)),
+                        SizedBox(width: 2.5),
+                        CircleAvatar(radius: 1.6, backgroundColor: Color(0xFF10B981)),
+                      ],
+                    ),
+                  ),
+                  const Expanded(
+                    child: Center(
+                      child: Icon(Icons.near_me_rounded, size: 15, color: Color(0xFFDC2626)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      case 'iphone':
+        return SizedBox(
+          width: 48,
+          height: 46,
+          child: Center(
+            child: Container(
+              width: 23,
+              height: 44,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(color: const Color(0xFF111827), width: 2),
+                gradient: const RadialGradient(
+                  colors: [Color(0xFF2563EB), Color(0xFF0B172A)],
+                ),
+              ),
+              alignment: Alignment.topCenter,
+              child: Container(
+                margin: const EdgeInsets.only(top: 2.5),
+                width: 8,
+                height: 2.5,
+                decoration: BoxDecoration(
+                  color: Colors.black,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+            ),
+          ),
+        );
+      default:
+        return const SizedBox(
+          width: 48,
+          height: 46,
+          child: Icon(Icons.watch_rounded, color: SamesoulColors.brandBlue),
+        );
+    }
+  }
+}
+
+/// 二级页：连接应用（1:1 复刻上传图 2/3/4/5：本机·7 | 云端·68 | 其他设备·24 + 已授权右侧 `>` + 可用右侧 `连接` / `需先连接`）
 class AppConnectorsScreen extends StatelessWidget {
   const AppConnectorsScreen({super.key});
+
+  void _openAuthorizedSheet(BuildContext context, SamesoulAppState state, AppConnectorEntry item) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: SamesoulColors.solidSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(SamesoulRadius.lg)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _ConnectorBrandIcon(entry: item),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(item.name, style: SamesoulText.cardTitle),
+                      const SizedBox(height: 2),
+                      const SamesoulBadge.ok('✓ 已授权连接 · 写入操作受 Sentinel 门禁保护'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(item.subtitle, style: SamesoulText.body),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: SamesoulButton(
+                    label: '保持连接',
+                    primary: true,
+                    onTap: () => Navigator.pop(ctx),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SamesoulButton(
+                  label: '断开授权',
+                  onTap: () {
+                    state.toggleAppConnector(item.id);
+                    Navigator.pop(ctx);
+                    showSamesoulToast(context, '已断开「${item.name}」');
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _handleLockedDeviceAppTap(BuildContext context, SamesoulAppState state, AppConnectorEntry item) {
+    final needMac = item.requiredDeviceId == 'dev_mac';
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: SamesoulColors.solidSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(SamesoulRadius.lg)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('启用「${item.name}」需先连接对应设备', style: SamesoulText.cardTitle),
+            const SizedBox(height: 6),
+            Text(
+              needMac
+                  ? '该应用运行在你的 Mac 上。请先在《设备》页面连接你的 Mac，即可解锁全部 24 项 Apple 与桌面自动化能力。'
+                  : '请先在《设备》页面连接浏览器插件，即可读取已打开标签页。',
+              style: SamesoulText.body,
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: SamesoulButton(
+                    label: needMac ? '一键连接 Mac 并授权' : '一键连接插件并授权',
+                    primary: true,
+                    onTap: () {
+                      if (item.requiredDeviceId != null) {
+                        state.toggleDeviceNode(item.requiredDeviceId!);
+                      }
+                      state.toggleAppConnector(item.id);
+                      Navigator.pop(ctx);
+                      showSamesoulToast(context, '已配对设备并成功授权「${item.name}」 · 亲密度 +40');
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SamesoulButton(
+                  label: '去设备页',
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen()));
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -449,87 +912,118 @@ class AppConnectorsScreen extends StatelessWidget {
     return SamesoulGradientScaffold(
       appBar: AppBar(),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
         children: [
-          const Text('连接应用', style: SamesoulText.heroTitle),
-          const SizedBox(height: 4),
-          const Text('连接服务与数据，让我更好地帮助你（默认最小权限，写入必经门禁）', style: SamesoulText.rowSubtitle),
-          const SizedBox(height: 14),
-
-          // 三端分栏胶囊（本机 · 云端 · 其他设备）
-          Row(
-            children: [
-              _TierPill(
-                label: '本机 · ${state.localConnectorCount}',
-                selected: state.connectorTier == 'local',
-                onTap: () => state.setConnectorTier('local'),
-              ),
-              const SizedBox(width: 8),
-              _TierPill(
-                label: '云端 · ${state.cloudConnectorCount}',
-                selected: state.connectorTier == 'cloud',
-                onTap: () => state.setConnectorTier('cloud'),
-              ),
-              const SizedBox(width: 8),
-              _TierPill(
-                label: '其他设备 · ${state.deviceConnectorCount}',
-                selected: state.connectorTier == 'devices',
-                onTap: () => state.setConnectorTier('devices'),
-              ),
-            ],
+          const Padding(
+            padding: EdgeInsets.only(left: 4),
+            child: Text('连接应用', style: SamesoulText.heroTitle),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 4),
+          const Padding(
+            padding: EdgeInsets.only(left: 4),
+            child: Text('连接服务与数据，让我更好地帮助你', style: SamesoulText.rowSubtitle),
+          ),
+          const SizedBox(height: 16),
 
+          // 三端分栏胶囊（1:1 对齐上传图 2/3/5：本机 · 7 | 云端 · 68 | 其他设备 · 24）
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _TierPill(
+                  label: '本机 · ${state.localConnectorCount}',
+                  selected: state.connectorTier == 'local',
+                  onTap: () => state.setConnectorTier('local'),
+                ),
+                const SizedBox(width: 10),
+                _TierPill(
+                  label: '云端 · ${state.cloudConnectorCount}',
+                  selected: state.connectorTier == 'cloud',
+                  onTap: () => state.setConnectorTier('cloud'),
+                ),
+                const SizedBox(width: 10),
+                _TierPill(
+                  label: '其他设备 · ${state.deviceConnectorCount}',
+                  selected: state.connectorTier == 'devices',
+                  onTap: () => state.setConnectorTier('devices'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // 已授权分区（复刻截图：大圆角白底卡 + 右侧 `>` 箭头）
           if (connected.isNotEmpty) ...[
-            const SamesoulSectionLabel('已授权'),
+            const Padding(
+              padding: EdgeInsets.only(left: 4, bottom: 10),
+              child: Text('已授权', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: SamesoulColors.ink)),
+            ),
             SamesoulGroupedList(
               children: [
                 for (final c in connected)
                   SamesoulRow(
-                    leading: _AppIconBox(icon: c.icon, bg: c.iconBg),
+                    leading: _ConnectorBrandIcon(entry: c),
                     title: c.name,
                     subtitle: c.subtitle,
-                    trailing: const SamesoulBadge.ok('已连接'),
-                    onTap: () {
-                      state.toggleAppConnector(c.id);
-                      showSamesoulToast(context, '已断开「${c.name}」授权');
-                    },
+                    trailing: const Icon(Icons.chevron_right_rounded, size: 23, color: SamesoulColors.secondaryInk),
+                    onTap: () => _openAuthorizedSheet(context, state, c),
                   ),
               ],
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 20),
           ],
 
+          // 可用分区（复刻截图：右侧淡灰蓝「连接」胶囊，未连设备时显示灰底「需先连接」）
           if (available.isNotEmpty) ...[
-            const SamesoulSectionLabel('可用'),
+            const Padding(
+              padding: EdgeInsets.only(left: 4, bottom: 10),
+              child: Text('可用', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: SamesoulColors.ink)),
+            ),
             SamesoulGroupedList(
               children: [
                 for (final c in available)
-                  SamesoulRow(
-                    leading: _AppIconBox(icon: c.icon, bg: c.iconBg),
-                    title: c.name,
-                    subtitle: c.subtitle,
-                    trailing: GestureDetector(
-                      onTap: () {
-                        state.toggleAppConnector(c.id);
-                        showSamesoulToast(context, '已授权连接「${c.name}」 · 亲密度 +20');
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: c.requiresParentFirst ? const Color(0xFFE5E7EB) : const Color(0xFFE0ECFB),
-                          borderRadius: BorderRadius.circular(SamesoulRadius.pill),
-                        ),
-                        child: Text(
-                          c.requiresParentFirst ? '需先连Mac' : '连接',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: c.requiresParentFirst ? SamesoulColors.mutedInk : SamesoulColors.brandBlue,
+                  Builder(
+                    builder: (context) {
+                      final unlocked = state.isDeviceUnlocked(c);
+                      return SamesoulRow(
+                        leading: _ConnectorBrandIcon(entry: c),
+                        title: c.name,
+                        subtitle: c.subtitle,
+                        onTap: () {
+                          if (!unlocked) {
+                            _handleLockedDeviceAppTap(context, state, c);
+                          } else {
+                            state.toggleAppConnector(c.id);
+                            showSamesoulToast(context, '已授权连接「${c.name}」 · 亲密度 +20');
+                          }
+                        },
+                        trailing: GestureDetector(
+                          onTap: () {
+                            if (!unlocked) {
+                              _handleLockedDeviceAppTap(context, state, c);
+                            } else {
+                              state.toggleAppConnector(c.id);
+                              showSamesoulToast(context, '已授权连接「${c.name}」 · 亲密度 +20');
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: unlocked ? const Color(0xFFE3EAF4) : const Color(0xFFE1E5EC),
+                              borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+                            ),
+                            child: Text(
+                              unlocked ? '连接' : '需先连接',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: unlocked ? const Color(0xFF2878E5) : const Color(0xFF9AA3B2),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
               ],
             ),
@@ -551,17 +1045,18 @@ class _TierPill extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
         decoration: BoxDecoration(
-          color: selected ? SamesoulColors.solidSurface : Colors.black.withValues(alpha: 0.06),
+          color: selected ? SamesoulColors.solidSurface : const Color(0x18102542),
           borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+          boxShadow: selected ? const [BoxShadow(color: Color(0x0F000000), blurRadius: 6, offset: Offset(0, 2))] : null,
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-            color: selected ? SamesoulColors.ink : SamesoulColors.secondaryInk,
+            color: selected ? SamesoulColors.ink : const Color(0xFF1E293B),
           ),
         ),
       ),
@@ -569,39 +1064,391 @@ class _TierPill extends StatelessWidget {
   }
 }
 
-class _AppIconBox extends StatelessWidget {
-  const _AppIconBox({required this.icon, required this.bg});
-  final IconData icon;
-  final Color bg;
+/// 1:1 复刻上传图 2/3/5 中的应用圆角品牌图标（Apple Tue 1 日历、备忘录、提醒事项、Gmail、Google 日历 31、M365、Google 云盘、X 等）
+class _ConnectorBrandIcon extends StatelessWidget {
+  const _ConnectorBrandIcon({required this.entry});
+  final AppConnectorEntry entry;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 38,
-      height: 38,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(10),
+    Widget box({Color bg = Colors.white, Gradient? gradient, required Widget child}) {
+      return Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: gradient == null ? bg : null,
+          gradient: gradient,
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: const [BoxShadow(color: Color(0x10000000), blurRadius: 4, offset: Offset(0, 1))],
+        ),
+        clipBehavior: Clip.antiAlias,
+        alignment: Alignment.center,
+        child: child,
+      );
+    }
+
+    switch (entry.brandKey) {
+      case 'health_connect':
+        return box(
+          child: const Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned(left: 9, child: Icon(Icons.favorite_rounded, size: 20, color: Color(0xFF0F3D5E))),
+              Positioned(right: 8, child: Icon(Icons.favorite_rounded, size: 20, color: Color(0xFF3B82F6))),
+            ],
+          ),
+        );
+      case 'gmail':
+        return box(
+          child: const Text(
+            'M',
+            style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: Color(0xFFEA4335)),
+          ),
+        );
+      case 'gcal':
+        return box(
+          child: Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: const Color(0xFF4285F4),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            alignment: Alignment.center,
+            child: const Text('31', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Colors.white)),
+          ),
+        );
+      case 'm365':
+        return box(
+          child: SizedBox(
+            width: 24,
+            height: 24,
+            child: Column(
+              children: [
+                Expanded(
+                  child: Row(
+                    children: [
+                      Expanded(child: Container(color: const Color(0xFFF25022))),
+                      const SizedBox(width: 2),
+                      Expanded(child: Container(color: const Color(0xFF7FBA00))),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Expanded(child: Container(color: const Color(0xFF00A4EF))),
+                      const SizedBox(width: 2),
+                      Expanded(child: Container(color: const Color(0xFFFFB900))),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      case 'discord':
+        return box(
+          child: const Icon(Icons.discord_rounded, size: 27, color: Color(0xFF5865F2)),
+        );
+      case 'gdrive':
+        return box(
+          child: const Icon(Icons.change_history_rounded, size: 28, color: Color(0xFF1EA362)),
+        );
+      case 'x_twitter':
+        return box(
+          child: const Text('𝕏', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Colors.black)),
+        );
+      case 'gcontacts':
+        return box(
+          child: Container(
+            width: 28,
+            height: 28,
+            decoration: const BoxDecoration(color: Color(0xFF1A73E8), shape: BoxShape.circle),
+            child: const Icon(Icons.person_rounded, size: 19, color: Colors.white),
+          ),
+        );
+      case 'notion':
+        return box(
+          child: Container(
+            width: 27,
+            height: 27,
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.black87, width: 2),
+              borderRadius: BorderRadius.circular(5),
+            ),
+            alignment: Alignment.center,
+            child: const Text('N', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Colors.black)),
+          ),
+        );
+      case 'apple_cal':
+        return box(
+          child: const Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text('Tue', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700, color: Color(0xFFEF4444), height: 1.0)),
+              SizedBox(height: 1),
+              Text('1', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w400, color: Color(0xFF111827), height: 1.05)),
+            ],
+          ),
+        );
+      case 'apple_contacts':
+        return box(
+          bg: const Color(0xFFDDDAD3),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Center(
+                  child: CircleAvatar(
+                    radius: 12,
+                    backgroundColor: Color(0xFF9E9A93),
+                    child: Icon(Icons.person_rounded, size: 17, color: Colors.white),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 5,
+                child: Column(
+                  children: [
+                    Expanded(child: Container(color: const Color(0xFF34C759))),
+                    Expanded(child: Container(color: const Color(0xFFFF9500))),
+                    Expanded(child: Container(color: const Color(0xFF32ADE6))),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      case 'apple_mail':
+        return box(
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF1D8EF2), Color(0xFF56B4FC)],
+          ),
+          child: const Icon(Icons.mail_rounded, color: Colors.white, size: 25),
+        );
+      case 'apple_notes':
+        return box(
+          child: Column(
+            children: [
+              Container(height: 11, color: const Color(0xFFFACC15)),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      Container(height: 1, color: const Color(0xFFD1D5DB)),
+                      Container(height: 1, color: const Color(0xFFD1D5DB)),
+                      Container(height: 1, color: const Color(0xFFD1D5DB)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      case 'apple_reminders':
+        return box(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (final col in [const Color(0xFF3B82F6), const Color(0xFFEF4444), const Color(0xFFF59E0B)])
+                  Row(
+                    children: [
+                      CircleAvatar(radius: 3, backgroundColor: col),
+                      const SizedBox(width: 5),
+                      Expanded(child: Container(height: 1.5, color: const Color(0xFFD1D5DB))),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        );
+      case 'mac_gui':
+        return box(
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFFA0A4AB), Color(0xFF686C73)],
+          ),
+          child: const Icon(Icons.ads_click_rounded, color: Colors.white, size: 24),
+        );
+      case 'mac_desktop':
+        return box(
+          child: const Icon(Icons.desktop_windows_rounded, color: Color(0xFF374151), size: 24),
+        );
+      case 'mac_docs':
+        return box(
+          child: const Icon(Icons.description_rounded, color: Color(0xFF38BDF8), size: 24),
+        );
+      default:
+        return box(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [entry.iconBg.withValues(alpha: 0.88), entry.iconBg],
+          ),
+          child: Icon(entry.icon, color: Colors.white, size: 23),
+        );
+    }
+  }
+}
+
+/// 二级页：亲密度（1:1 复刻截图 125055 & 125624：默契 700 / 相伴 1,500 + 完整 11 项积分任务）
+class IntimacyScreen extends StatelessWidget {
+  const IntimacyScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final state = SamesoulScope.of(context);
+    return SamesoulGradientScaffold(
+      appBar: AppBar(title: const Text('亲密度', style: SamesoulText.sectionHeader)),
+      body: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          Row(
+            children: [
+              Column(
+                children: [
+                  Container(
+                    width: 15,
+                    height: 15,
+                    decoration: BoxDecoration(
+                      color: state.intimacyScore >= 700 ? SamesoulColors.brandBlue : Colors.transparent,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 2.2),
+                    ),
+                  ),
+                  Container(width: 2, height: 58, color: Colors.white.withValues(alpha: 0.7)),
+                  Container(
+                    width: 15,
+                    height: 15,
+                    decoration: BoxDecoration(
+                      color: state.intimacyScore >= 1500 ? SamesoulColors.brandBlue : Colors.transparent,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 2.2),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  children: [
+                    SamesoulCard(
+                      color: Colors.white.withValues(alpha: 0.78),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.hub_outlined, color: SamesoulColors.brandBlue, size: 26),
+                          const SizedBox(width: 12),
+                          const Expanded(child: Text('默契', style: SamesoulText.cardTitle)),
+                          Text('700 积分（当前 ${state.intimacyScore}）', style: SamesoulText.rowSubtitle),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SamesoulCard(
+                      color: Colors.white.withValues(alpha: 0.68),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.auto_awesome_outlined, color: SamesoulColors.secondaryInk, size: 26),
+                          SizedBox(width: 12),
+                          Expanded(child: Text('相伴', style: SamesoulText.cardTitle)),
+                          Text('1,500 积分', style: SamesoulText.rowSubtitle),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 22),
+          const Text('如何积累', style: SamesoulText.sectionHeader),
+          const SizedBox(height: 12),
+          for (final q in state.intimacyQuests) ...[
+            SamesoulCard(
+              color: Colors.white.withValues(alpha: 0.84),
+              onTap: () {
+                switch (q.actionRoute) {
+                  case 'work_tasks':
+                    Navigator.pop(context);
+                    state.setTaskViewMode(1);
+                  case 'mem_wiki':
+                    Navigator.pop(context);
+                    state.setMemorySubTab(0);
+                  case 'work_today':
+                    Navigator.pop(context);
+                    state.setTab(1);
+                  case 'devices_screen':
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen()));
+                  case 'app_connectors':
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AppConnectorsScreen()));
+                  case 'chat_channels':
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChatChannelsScreen()));
+                  case 'settings_notify':
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FullSettingsScreen()));
+                }
+              },
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(q.title, style: SamesoulText.cardTitle),
+                        const SizedBox(height: 5),
+                        Text(q.subtitle, style: SamesoulText.rowSubtitle),
+                        if (q.capNote != null) ...[
+                          const SizedBox(height: 5),
+                          Text(q.capNote!, style: const TextStyle(fontSize: 12, color: SamesoulColors.mutedInk)),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE9EDF3),
+                      borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+                    ),
+                    child: Text('+${q.points}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  ),
+                  const SizedBox(width: 8),
+                  q.completed
+                      ? const Icon(Icons.check_circle_rounded, size: 21, color: Color(0xFF3898EC))
+                      : const Icon(Icons.chevron_right_rounded, size: 20, color: SamesoulColors.mutedInk),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+        ],
       ),
-      child: Icon(icon, color: Colors.white, size: 20),
     );
   }
 }
 
-/// 二级页：连接聊天工具（1:1 复刻截图 #43：WeChat / 企业微信 / 飞书 / Telegram / Slack / Discord）
+/// 二级页：连接聊天工具（1:1 复刻截图 125703：Telegram / WeChat / Slack / Discord + 右侧蓝字胶囊「连接」）
 class ChatChannelsScreen extends StatelessWidget {
   const ChatChannelsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     final state = SamesoulScope.of(context);
-    final icons = <String, (IconData, Color)>{
-      'WeChat（微信服务号转发 & 提醒）': (Icons.chat_rounded, const Color(0xFF22C55E)),
-      '企业微信客服号': (Icons.business_center_rounded, const Color(0xFF2563EB)),
-      '飞书机器人 (Lark)': (Icons.send_rounded, const Color(0xFF06B6D4)),
-      'Telegram': (Icons.near_me_rounded, const Color(0xFF0EA5E9)),
-      'Slack': (Icons.tag_rounded, const Color(0xFF7C3AED)),
-      'Discord': (Icons.gamepad_rounded, const Color(0xFF4F46E5)),
+    final icons = <String, (IconData, Color, Color)>{
+      'Telegram': (Icons.send_rounded, Colors.white, const Color(0xFF2AABEE)),
+      'WeChat': (Icons.wechat_rounded, Colors.white, const Color(0xFF2DC100)),
+      'Slack': (Icons.tag_rounded, const Color(0xFF4A154B), Colors.white),
+      'Discord': (Icons.discord_rounded, Colors.white, const Color(0xFF5865F2)),
+      '企业微信 (WeCom)': (Icons.business_center_rounded, Colors.white, const Color(0xFF2563EB)),
+      '飞书 (Lark)': (Icons.near_me_rounded, Colors.white, const Color(0xFF06B6D4)),
     };
 
     return SamesoulGradientScaffold(
@@ -609,41 +1456,59 @@ class ChatChannelsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
         children: [
-          const Text('连接聊天工具', style: SamesoulText.heroTitle),
+          const Padding(
+            padding: EdgeInsets.only(left: 4),
+            child: Text('连接聊天工具', style: SamesoulText.heroTitle),
+          ),
           const SizedBox(height: 4),
-          Text('连接常用消息平台，不打开 App 也能直接把任务转发给${state.agentName}', style: SamesoulText.rowSubtitle),
-          const SizedBox(height: 18),
-          const SamesoulSectionLabel('可用消息平台'),
+          const Padding(
+            padding: EdgeInsets.only(left: 4),
+            child: Text('连接消息平台，与你的助理聊天', style: SamesoulText.rowSubtitle),
+          ),
+          const SizedBox(height: 20),
+          const Padding(
+            padding: EdgeInsets.only(left: 4, bottom: 10),
+            child: Text('可用', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: SamesoulColors.ink)),
+          ),
           SamesoulGroupedList(
             children: [
               for (final entry in state.chatChannels.entries)
                 SamesoulRow(
-                  leading: _AppIconBox(
-                    icon: icons[entry.key]?.$1 ?? Icons.chat_bubble_rounded,
-                    bg: icons[entry.key]?.$2 ?? SamesoulColors.brandBlue,
+                  leading: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: icons[entry.key]?.$3 ?? SamesoulColors.brandBlue,
+                      borderRadius: BorderRadius.circular(12),
+                      boxShadow: const [BoxShadow(color: Color(0x10000000), blurRadius: 4, offset: Offset(0, 1))],
+                    ),
+                    child: Icon(
+                      icons[entry.key]?.$1 ?? Icons.chat_bubble_rounded,
+                      color: icons[entry.key]?.$2 ?? Colors.white,
+                      size: 24,
+                    ),
                   ),
                   title: entry.key,
-                  subtitle: entry.value ? '已绑定 · 支持转发即记与主动消息送达' : '点击一键授权机器人接入',
                   trailing: GestureDetector(
                     onTap: () {
                       state.toggleChatChannel(entry.key);
                       showSamesoulToast(
                         context,
-                        (state.chatChannels[entry.key] ?? false) ? '已连接 ${entry.key} · 亲密度 +20' : '已断开连接',
+                        (state.chatChannels[entry.key] ?? false) ? '已连接 ${entry.key} · 亲密度 +20' : '已断开 ${entry.key}',
                       );
                     },
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 7),
                       decoration: BoxDecoration(
-                        color: entry.value ? SamesoulColors.okBg : const Color(0xFFE0ECFB),
+                        color: entry.value ? SamesoulColors.okBg : const Color(0xFFE3EAF4),
                         borderRadius: BorderRadius.circular(SamesoulRadius.pill),
                       ),
                       child: Text(
                         entry.value ? '已连接' : '连接',
                         style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: entry.value ? SamesoulColors.memoryGreen : SamesoulColors.brandBlue,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: entry.value ? SamesoulColors.memoryGreen : const Color(0xFF2878E5),
                         ),
                       ),
                     ),
@@ -657,7 +1522,7 @@ class ChatChannelsScreen extends StatelessWidget {
   }
 }
 
-/// 二级页：技能市场（1:1 复刻截图 #37–#39, #41：官方/未授权标签 + 右上角「创建你的技能 / 安装社区技能」菜单 + Samesoul 记忆可见锁）
+/// 二级页：能力中心（9 位专家总控台 + 技能市场 Skills）
 class SkillsMarketScreen extends StatelessWidget {
   const SkillsMarketScreen({super.key});
 
@@ -713,9 +1578,8 @@ class SkillsMarketScreen extends StatelessWidget {
     final state = SamesoulScope.of(context);
     return SamesoulGradientScaffold(
       appBar: AppBar(
-        title: const Text('能力中心（专家与技能）', style: SamesoulText.sectionHeader),
+        title: const Text('技能与专家', style: SamesoulText.sectionHeader),
         actions: [
-          // 复刻截图 #39 右上角「+」弹出菜单：创建你的技能 / 安装社区技能
           PopupMenuButton<String>(
             icon: const Icon(Icons.add_rounded, size: 24),
             onSelected: (v) => _openCreateSkillModal(context, state, isCommunity: v == 'community'),
@@ -748,24 +1612,9 @@ class SkillsMarketScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
         children: [
-          const Text('全局控制 9 位专家开关、🔒记忆可见范围，以及一键/定时触发的领域技能库', style: SamesoulText.rowSubtitle),
-          const SizedBox(height: 14),
-          const SamesoulSectionLabel('9 位专家总控台（空间植入 & 全局常驻）'),
-          SamesoulGroupedList(
-            children: [
-              for (int i = 0; i < state.experts.length; i++)
-                SamesoulRow(
-                  title: state.experts[i].name,
-                  subtitle: '${state.experts[i].desc}\n🔒 可见：${state.experts[i].scope}${state.experts[i].spaceName != null ? " · 已植入「${state.experts[i].spaceName}」空间" : ""}',
-                  trailing: SamesoulSwitch(
-                    value: state.experts[i].enabled,
-                    onChanged: (_) => state.toggleExpert(i),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          const SamesoulSectionLabel('技能市场 (Skills · 受最小记忆隔离锁保护)'),
+          const Text('给你的助理提供特定领域知识和工作流（每个技能与专家均受🔒记忆可见范围限制）', style: SamesoulText.rowSubtitle),
+          const SizedBox(height: 16),
+          const SamesoulSectionLabel('技能 (Skills)'),
           for (final sk in state.skillsMarket) ...[
             SamesoulCard(
               color: SamesoulColors.solidSurface.withValues(alpha: 0.88),
@@ -777,11 +1626,11 @@ class SkillsMarketScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    width: 38,
-                    height: 38,
+                    width: 40,
+                    height: 40,
                     decoration: BoxDecoration(
                       color: Colors.white,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(11),
                       border: Border.all(color: SamesoulColors.line),
                     ),
                     child: Icon(sk.icon, size: 20, color: sk.iconColor),
@@ -825,6 +1674,21 @@ class SkillsMarketScreen extends StatelessWidget {
             ),
             const SizedBox(height: 10),
           ],
+          const SizedBox(height: 14),
+          const SamesoulSectionLabel('9 位专家总控台（空间植入 & 全局常驻）'),
+          SamesoulGroupedList(
+            children: [
+              for (int i = 0; i < state.experts.length; i++)
+                SamesoulRow(
+                  title: state.experts[i].name,
+                  subtitle: '${state.experts[i].desc}\n🔒 可见：${state.experts[i].scope}${state.experts[i].spaceName != null ? " · 已植入「${state.experts[i].spaceName}」空间" : ""}',
+                  trailing: SamesoulSwitch(
+                    value: state.experts[i].enabled,
+                    onChanged: (_) => state.toggleExpert(i),
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -967,108 +1831,261 @@ class _RulesScreenState extends State<RulesScreen> {
   }
 }
 
-/// 二级页：完整设置（1:1 复刻截图 #45–#47：快速/平衡/性能三档思考模式 + 月度用量 + 通知开关 + 主题配色）
-class FullSettingsScreen extends StatelessWidget {
+/// 二级页：完整设置（1:1 复刻截图 125716 & 125721：顶部明信片会员卡 + 模式折叠选择 + 月度用量进度条 + 账单 + 设备/连接应用/技能/聊天工具分组 + 通用 + 通知）
+class FullSettingsScreen extends StatefulWidget {
   const FullSettingsScreen({super.key});
+
+  @override
+  State<FullSettingsScreen> createState() => _FullSettingsScreenState();
+}
+
+class _FullSettingsScreenState extends State<FullSettingsScreen> {
+  bool _modeExpanded = true;
 
   @override
   Widget build(BuildContext context) {
     final state = SamesoulScope.of(context);
     final modes = [
-      ('fast', '快速', '端侧轻量响应优先 · 日常闪念与分类 0 额度消耗', 'Free 可用'),
-      ('balanced', '平衡', '根据场景自动选用最合适的端云混合模型', 'Free 与 Pro 可用'),
-      ('performance', '性能', '始终启用最强深度推理模型 + 多并发云端沙盒', 'Pro 与 Ultra 可用'),
+      ('fast', '快速', '响应速度优先', 'Free 可用'),
+      ('balanced', '平衡', '根据使用场景，自动选用合适的模型。', 'Free 可用'),
+      ('performance', '性能', '始终使用旗舰深度推理模型 + 云电脑并发。', 'Pro 与 Ultra 可用'),
     ];
+    final currentModeName = modes.firstWhere((m) => m.$1 == state.thinkingMode, orElse: () => modes[1]).$2;
 
     return SamesoulGradientScaffold(
       appBar: AppBar(title: const Text('设置', style: SamesoulText.sectionHeader)),
       body: ListView(
         padding: const EdgeInsets.all(18),
         children: [
-          const Text('模式', style: SamesoulText.cardTitle),
-          const SizedBox(height: 2),
-          Text('选择 ${state.agentName} 的思考方式', style: SamesoulText.rowSubtitle),
-          const SizedBox(height: 10),
-          for (final m in modes) ...[
-            SamesoulCard(
-              color: SamesoulColors.solidSurface.withValues(alpha: 0.9),
-              onTap: () {
-                state.setThinkingMode(m.$1);
-                showSamesoulToast(context, '已切换至「${m.$2}」思考模式');
-              },
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+          // 1. 顶部会员卡 + 模式 + 月度用量 + 账单大白卡（1:1 对齐截图 125721）
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.78),
+              borderRadius: BorderRadius.circular(SamesoulRadius.lg),
+              border: Border.all(color: Colors.white, width: 1.3),
+              boxShadow: SamesoulShadow.card,
+            ),
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _PostcardMembershipCard(
+                  state: state,
+                  onManageTap: () {
+                    final next = state.vipTier == 'Pro' ? 'Ultra' : 'Pro';
+                    state.setVipTier(next);
+                    showSamesoulToast(context, '已切换会员预览档位至 $next');
+                  },
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Divider(height: 1),
+                ),
+
+                // 模式标题行（右侧可点击「平衡 ⌄」）
+                GestureDetector(
+                  onTap: () => setState(() => _modeExpanded = !_modeExpanded),
+                  behavior: HitTestBehavior.opaque,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('模式', style: SamesoulText.cardTitle),
+                            const SizedBox(height: 2),
+                            Text('选择 ${state.agentName} 的思考方式。', style: SamesoulText.rowSubtitle),
+                          ],
+                        ),
+                      ),
+                      Text(currentModeName, style: SamesoulText.rowSubtitle),
+                      const SizedBox(width: 4),
+                      Icon(
+                        _modeExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                        size: 20,
+                        color: SamesoulColors.secondaryInk,
+                      ),
+                    ],
+                  ),
+                ),
+                if (_modeExpanded) ...[
+                  const SizedBox(height: 12),
+                  for (final m in modes) ...[
+                    GestureDetector(
+                      onTap: () {
+                        state.setThinkingMode(m.$1);
+                        showSamesoulToast(context, '已切换至「${m.$2}」思考模式');
+                      },
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF2F4F8),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(m.$2, style: SamesoulText.cardTitle),
+                                  const SizedBox(height: 3),
+                                  Text(m.$3, style: SamesoulText.rowSubtitle),
+                                  const SizedBox(height: 2),
+                                  Text(m.$4, style: const TextStyle(fontSize: 12, color: SamesoulColors.mutedInk)),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              state.thinkingMode == m.$1 ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                              color: state.thinkingMode == m.$1 ? const Color(0xFF1F2329) : SamesoulColors.mutedInk,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+                const SizedBox(height: 8),
+
+                // 月度用量（带进度条与剩余百分比）
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('月度用量', style: SamesoulText.rowTitle),
+                          SizedBox(height: 2),
+                          Text('2027年1月8日 09:57 重置', style: SamesoulText.rowSubtitle),
+                        ],
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text(m.$2, style: SamesoulText.rowTitle),
-                        const SizedBox(height: 3),
-                        Text(m.$3, style: SamesoulText.rowSubtitle),
-                        const SizedBox(height: 2),
-                        Text(m.$4, style: const TextStyle(fontSize: 11.5, color: SamesoulColors.mutedInk)),
+                        Text('剩余 ${(state.monthlyQuotaRemain * 100).round()}%', style: SamesoulText.rowSubtitle),
+                        const SizedBox(height: 6),
+                        SizedBox(
+                          width: 96,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(99),
+                            child: LinearProgressIndicator(
+                              value: state.monthlyQuotaRemain,
+                              minHeight: 4.5,
+                              backgroundColor: const Color(0xFFE5E7EB),
+                              valueColor: const AlwaysStoppedAnimation(SamesoulColors.brandBlue),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
-                  ),
-                  Icon(
-                    state.thinkingMode == m.$1 ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                    color: state.thinkingMode == m.$1 ? SamesoulColors.ink : SamesoulColors.mutedInk,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-          ],
+                    const SizedBox(width: 6),
+                    const Icon(Icons.chevron_right_rounded, size: 20, color: SamesoulColors.mutedInk),
+                  ],
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 14),
+                  child: Divider(height: 1),
+                ),
 
-          const SizedBox(height: 10),
+                // 账单
+                InkWell(
+                  onTap: () => showSamesoulToast(context, '当前处于 7 天免费 Pro 试用期，暂无扣费账单'),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('账单', style: SamesoulText.rowTitle),
+                      Icon(Icons.chevron_right_rounded, size: 20, color: SamesoulColors.mutedInk),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // 2. 设备 / 连接应用 / 技能 / 连接聊天工具分组（对齐截图 125716 上半部分！）
           SamesoulGroupedList(
             children: [
               SamesoulRow(
-                title: '月度用量',
-                subtitle: '2027年1月1日 00:00 重置',
-                trailing: Text('剩余 ${(state.monthlyQuotaRemain * 100).round()}%', style: SamesoulText.rowSubtitle),
+                title: '设备',
+                subtitle: '云电脑、手机和其他设备',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen())),
               ),
               SamesoulRow(
-                title: '会员档位切换体验',
-                subtitle: '当前：${state.vipTier}（点击切换 Pro / Ultra）',
-                onTap: () {
-                  final next = state.vipTier == 'Pro' ? 'Ultra' : 'Pro';
-                  state.setVipTier(next);
-                  showSamesoulToast(context, '已切换至 $next 档位');
-                },
+                title: '连接应用',
+                subtitle: '本机 · ${state.localConnectorCount} | 云端 · ${state.cloudConnectorCount} | 其他设备 · ${state.deviceConnectorCount}',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AppConnectorsScreen())),
+              ),
+              SamesoulRow(
+                title: '技能',
+                subtitle: '管理 ${state.agentName} 可使用的技能',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SkillsMarketScreen())),
+              ),
+              SamesoulRow(
+                title: '连接聊天工具',
+                subtitle: '在微信、Discord、Telegram 中使用 ${state.agentName}',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChatChannelsScreen())),
               ),
             ],
           ),
-
           const SizedBox(height: 18),
-          const SamesoulSectionLabel('通知与后台服务（对齐截图 #45）'),
+
+          // 3. 通用（账号设置 / 语言 简体中文）
+          const SamesoulSectionLabel('通用'),
+          SamesoulGroupedList(
+            children: [
+              SamesoulRow(
+                title: '账号设置',
+                onTap: () => showSamesoulToast(context, '当前登录账号：${state.userEmail} · 支持数据全量导出'),
+              ),
+              SamesoulRow(
+                title: '语言',
+                trailing: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('简体中文', style: SamesoulText.rowSubtitle),
+                    SizedBox(width: 4),
+                    Icon(Icons.chevron_right_rounded, size: 18, color: SamesoulColors.mutedInk),
+                  ],
+                ),
+                onTap: () => showSamesoulToast(context, '当前界面语言：简体中文'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+
+          // 4. 通知（接收消息通知 / 消息通知 / 即将开始的会议 / 后台服务）
+          const SamesoulSectionLabel('通知'),
           SamesoulGroupedList(
             children: [
               SamesoulRow(
                 title: '接收消息通知',
-                subtitle: '关闭通知可能会导致主动跟进送达延迟',
+                subtitle: '关闭通知可能会导致连接中断。',
                 trailing: SamesoulSwitch(
                   value: state.notifyMaster,
                   onChanged: (_) => state.toggleNotifySetting('master'),
                 ),
               ),
               SamesoulRow(
-                title: '早晚报与退信异常通知',
+                title: '消息通知',
                 trailing: SamesoulSwitch(
                   value: state.notifyMessages,
                   onChanged: (_) => state.toggleNotifySetting('messages'),
                 ),
               ),
               SamesoulRow(
-                title: '即将开始的会议（耳机悄悄播报）',
+                title: '即将开始的会议',
                 trailing: SamesoulSwitch(
                   value: state.notifyMeetings,
                   onChanged: (_) => state.toggleNotifySetting('meetings'),
                 ),
               ),
               SamesoulRow(
-                title: '后台服务保活',
-                subtitle: '应用在后台时保持与云端沙盒连接',
+                title: '后台服务',
+                subtitle: '应用在后台时保持连接。',
                 trailing: SamesoulSwitch(
                   value: state.backgroundKeepAlive,
                   onChanged: (_) => state.toggleNotifySetting('keepalive'),
@@ -1076,9 +2093,10 @@ class FullSettingsScreen extends StatelessWidget {
               ),
             ],
           ),
-
           const SizedBox(height: 18),
-          const SamesoulSectionLabel('画布渐变主题配色'),
+
+          // 5. 关于 & 主题配色
+          const SamesoulSectionLabel('关于与外观'),
           SamesoulCard(
             child: Wrap(
               spacing: 8,
@@ -1106,8 +2124,7 @@ class FullSettingsScreen extends StatelessWidget {
               ],
             ),
           ),
-
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           SamesoulButton(
             label: '恢复初始演示状态',
             onTap: () {
@@ -1122,7 +2139,7 @@ class FullSettingsScreen extends StatelessWidget {
   }
 }
 
-/// 二级页：后台优化（1:1 复刻截图 #44：电池优化 + 数据使用）
+/// 二级页：后台优化（1:1 复刻截图 125709：电池优化 + 数据使用）
 class BackgroundOptScreen extends StatelessWidget {
   const BackgroundOptScreen({super.key});
 
@@ -1139,27 +2156,30 @@ class BackgroundOptScreen extends StatelessWidget {
               SamesoulRow(
                 leading: const Icon(Icons.battery_charging_full_rounded, color: SamesoulColors.ink),
                 title: '电池优化',
-                subtitle: '允许无限制电池使用，保障随身声纹与提醒准时送达',
-                trailing: SamesoulSwitch(
-                  value: state.batteryUnrestricted,
-                  onChanged: (_) => state.toggleNotifySetting('battery'),
-                ),
+                subtitle: '允许无限制电池使用',
+                onTap: () {
+                  state.toggleNotifySetting('battery');
+                  showSamesoulToast(context, '电池优化无限制已确认开启');
+                },
               ),
               SamesoulRow(
-                leading: const Icon(Icons.data_usage_rounded, color: SamesoulColors.ink),
+                leading: const Icon(Icons.donut_large_rounded, color: SamesoulColors.ink),
                 title: '数据使用',
-                subtitle: '允许无限制后台数据同步云端沙盒结果',
-                trailing: SamesoulSwitch(
-                  value: state.bgDataUnrestricted,
-                  onChanged: (_) => state.toggleNotifySetting('bgdata'),
-                ),
+                subtitle: '允许无限制后台数据',
+                onTap: () {
+                  state.toggleNotifySetting('bgdata');
+                  showSamesoulToast(context, '无限制后台数据已确认开启');
+                },
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Text(
-            '为确保 ${state.agentName} 在合上手机后稳定运行，建议关闭系统电池限制并允许后台网络同步。',
-            style: SamesoulText.rowSubtitle,
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              '为确保 ${state.agentName} 在后台稳定运行，请关闭电池优化，并允许此应用无限制使用。',
+              style: SamesoulText.rowSubtitle,
+            ),
           ),
         ],
       ),
