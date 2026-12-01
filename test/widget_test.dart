@@ -1,0 +1,50 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:samesoul_3_0/main.dart';
+
+void main() {
+  testWidgets('Samesoul 3.0 Today-aligned 5-tab floating dock, task marketplace, memory folders, and intimacy hub', (tester) async {
+    tester.view.physicalSize = const Size(428, 926);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const Samesoul3App());
+    await tester.pumpAndSettle();
+
+    // 验证底部五栏导航（聊天 · 今日 · 任务 · 记忆 · 小同）与新消息悬浮胶囊
+    expect(find.text('聊天'), findsWidgets);
+    expect(find.text('今日'), findsWidgets);
+    expect(find.text('任务'), findsWidgets);
+    expect(find.text('记忆'), findsWidgets);
+    expect(find.text('小同'), findsWidgets);
+    expect(find.text('新消息'), findsOneWidget);
+
+    // 切换至「任务」页，验证 11 大类任务模板广场与定时切换
+    await tester.tap(find.text('任务').last);
+    await tester.pumpAndSettle();
+    expect(find.text('试试这些任务'), findsOneWidget);
+    expect(find.text('先看今天的优先清单'), findsOneWidget);
+    await tester.tap(find.text('🕒 定时'));
+    await tester.pumpAndSettle();
+    expect(find.text('为你推荐'), findsOneWidget);
+
+    // 切换至「记忆」页，验证 Today 模块 + 低保真 4 子栏
+    await tester.tap(find.text('记忆').last);
+    await tester.pumpAndSettle();
+    expect(find.text('我的档案'), findsOneWidget);
+    expect(find.text('随身记录'), findsOneWidget);
+    expect(find.text('日记报告'), findsOneWidget);
+    expect(find.text('资料库'), findsOneWidget);
+    expect(find.text('我对小周的了解'), findsOneWidget);
+    await tester.drag(find.text('我对小周的了解'), const Offset(0, -420));
+    await tester.pumpAndSettle();
+    expect(find.text('关于小周与人物页'), findsOneWidget);
+
+    // 切换至「小同」主页，验证亲密度、连接应用、连接聊天工具与能力中心入口
+    await tester.tap(find.text('小同').last);
+    await tester.pumpAndSettle();
+    expect(find.text('连接应用'), findsOneWidget);
+    expect(find.text('连接聊天工具'), findsOneWidget);
+    expect(find.textContaining('能力中心'), findsOneWidget);
+  });
+}
