@@ -19,6 +19,20 @@ void main() {
     expect(find.text('小同'), findsWidgets);
     expect(find.text('新消息'), findsOneWidget);
 
+    // 切换至「今日」页，验证早晚间简报编辑页（每天 08:15 / 每天 22:20 + 设置内容偏好）
+    await tester.tap(find.text('今日').last);
+    await tester.pumpAndSettle();
+    expect(find.text('编辑简报 ›'), findsOneWidget);
+    await tester.tap(find.text('编辑简报 ›'));
+    await tester.pumpAndSettle();
+    expect(find.text('早间简报'), findsOneWidget);
+    expect(find.text('晚间简报'), findsOneWidget);
+    expect(find.text('每天 08:15'), findsOneWidget);
+    expect(find.text('每天 22:20'), findsOneWidget);
+    expect(find.text('设置内容偏好'), findsNWidgets(2));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
     // 切换至「任务」页，验证 10 大类个人任务模板库与定时切换
     await tester.tap(find.text('任务').last);
     await tester.pumpAndSettle();

@@ -5,6 +5,7 @@ import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
 import '../me/me_screens.dart';
 import '../work/work_screens.dart';
+import 'briefing_edit_screen.dart';
 
 /// Tab 0：聊天主页（单流全能对话 + 移动端高频快捷胶囊 + 点子 + 无痕旁聊）
 class ChatHomeTab extends StatelessWidget {
@@ -197,29 +198,46 @@ class TodayHubTab extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('今日', style: SamesoulText.heroTitle),
-                  SizedBox(height: 2),
-                  Text('12月1日 星期二 · 上海晴空', style: SamesoulText.rowSubtitle),
-                ],
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('今日', style: SamesoulText.heroTitle),
+                    SizedBox(height: 2),
+                    Text('12月2日 星期三 · 上海晴空', style: SamesoulText.rowSubtitle),
+                  ],
+                ),
               ),
               SizedBox(
-                width: 158,
+                width: 148,
                 child: SamesoulSubTabs(
                   labels: const ['☀️ 早报', '🌙 晚报'],
                   selectedIndex: isEvening ? 1 : 0,
                   onSelected: (i) => state.setBriefPeriod(i == 0 ? 'morning' : 'evening'),
                 ),
               ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const BriefingEditScreen()),
+                ),
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: const BoxDecoration(
+                    color: SamesoulColors.solidSurface,
+                    shape: BoxShape.circle,
+                    boxShadow: SamesoulShadow.card,
+                  ),
+                  child: const Icon(Icons.edit_note_rounded, size: 21, color: SamesoulColors.ink),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 14),
 
-          // 早晚报主卡片
+          // 早晚报主卡片（显示当前执行时间与「编辑简报 ›」直达 1:1 编辑页）
           SamesoulCard(
             color: SamesoulColors.brandBlueBg,
             borderColor: Colors.white,
@@ -227,14 +245,28 @@ class TodayHubTab extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    SamesoulBadge.blue(isEvening ? '晚间复盘 · 今日已办妥 3 项' : '首份简报 · 1 项日程等你点头'),
+                    SamesoulBadge.blue(
+                      isEvening
+                          ? '晚间简报 · ${state.eveningBriefSchedule}'
+                          : '早间简报 · ${state.morningBriefSchedule}',
+                    ),
+                    const Spacer(),
+                    GestureDetector(
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const BriefingEditScreen()),
+                      ),
+                      child: const Text(
+                        '编辑简报 ›',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: SamesoulColors.brandBlue),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
                     GestureDetector(
                       onTap: state.toggleBriefExpanded,
                       child: Text(
                         state.briefExpanded ? '收起' : '展开',
-                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: SamesoulColors.brandBlue),
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: SamesoulColors.secondaryInk),
                       ),
                     ),
                   ],

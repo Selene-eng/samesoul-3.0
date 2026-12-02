@@ -684,7 +684,9 @@ class _TodayAndWikiArchiveSubView extends StatelessWidget {
         SamesoulCard(
           color: SamesoulColors.glassCard,
           padding: const EdgeInsets.all(12),
-          onTap: () => _showBodyHypothesisSheet(context),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const HealthMemoryDetailScreen()),
+          ),
           child: Row(
             children: [
               Expanded(
@@ -698,7 +700,7 @@ class _TodayAndWikiArchiveSubView extends StatelessWidget {
                         width: 34,
                         height: 34,
                         decoration: const BoxDecoration(
-                          color: Color(0xFFE85D5D),
+                          color: Color(0xFFF05A5A),
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.favorite_rounded, size: 18, color: Colors.white),
@@ -707,7 +709,9 @@ class _TodayAndWikiArchiveSubView extends StatelessWidget {
                       const Text('健康', style: SamesoulText.cardTitle),
                       const SizedBox(height: 3),
                       Text(
-                        state.bodyHypothesisConfirmed ? state.bodyHypothesisResult! : '手表已同步 · 🔒隔离保护',
+                        state.healthDataConnected
+                            ? (state.bodyHypothesisConfirmed ? state.bodyHypothesisResult! : '4 条数据，1 条洞察 ›')
+                            : '0 条数据，0 条洞察',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 11.5, color: SamesoulColors.secondaryInk),
@@ -716,7 +720,7 @@ class _TodayAndWikiArchiveSubView extends StatelessWidget {
                   ),
                 ),
               ),
-              const Expanded(
+              Expanded(
                 flex: 6,
                 child: Column(
                   children: [
@@ -725,39 +729,39 @@ class _TodayAndWikiArchiveSubView extends StatelessWidget {
                         Expanded(
                           child: _HealthMiniTile(
                             icon: Icons.nightlight_round,
-                            iconColor: Color(0xFF3B82F6),
-                            value: '5小时40分',
+                            iconColor: const Color(0xFF2584E8),
+                            value: state.healthDataConnected ? '5小时40分' : '-- 小时 -- 分钟',
                             label: '昨晚睡眠',
                           ),
                         ),
-                        SizedBox(width: 8),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: _HealthMiniTile(
                             icon: Icons.favorite_rounded,
-                            iconColor: Color(0xFFF97316),
-                            value: '68 次/分',
+                            iconColor: const Color(0xFFF97316),
+                            value: state.healthDataConnected ? '68 次/分' : '-- 次/分',
                             label: '静息心率',
                           ),
                         ),
                       ],
                     ),
-                    SizedBox(height: 8),
+                    const SizedBox(height: 8),
                     Row(
                       children: [
                         Expanded(
                           child: _HealthMiniTile(
-                            icon: Icons.bolt_rounded,
-                            iconColor: Color(0xFFEAB308),
-                            value: '42 毫秒',
-                            label: 'HRV 偏紧',
+                            icon: Icons.favorite_rounded,
+                            iconColor: const Color(0xFFF59E0B),
+                            value: state.healthDataConnected ? '42 毫秒' : '-- 毫秒',
+                            label: 'HRV 恢复',
                           ),
                         ),
-                        SizedBox(width: 8),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: _HealthMiniTile(
                             icon: Icons.directions_walk_rounded,
-                            iconColor: Color(0xFF22C55E),
-                            value: '6,840 步',
+                            iconColor: const Color(0xFF22C55E),
+                            value: state.healthDataConnected ? '6,840 步' : '-- 步',
                             label: '今日步数',
                           ),
                         ),
@@ -1890,6 +1894,302 @@ class AmbientRecordingsScreen extends StatelessWidget {
     return SamesoulGradientScaffold(
       appBar: AppBar(title: const Text('随身声纹记录（只记我说的）', style: SamesoulText.cardTitle)),
       body: _AmbientRecordingSubView(state: state),
+    );
+  }
+}
+
+/// 二级页：点击「记忆 → 全部 → 健康」进入的《健康记忆详情页》（支持 Health Connect 同步开关、4 项生理指标、先问再记身体洞察与手动记录）
+class HealthMemoryDetailScreen extends StatelessWidget {
+  const HealthMemoryDetailScreen({super.key});
+
+  void _openAddHealthNoteDialog(BuildContext context, SamesoulAppState state) {
+    final ctrl = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('记录今日身体感受', style: SamesoulText.cardTitle),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 3,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: '例：今天下午有点颈椎发紧，晚上打算 10 点半前入睡...',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          FilledButton(
+            onPressed: () {
+              state.addHealthManualNote(ctrl.text.trim().isEmpty ? '傍晚散步 30 分钟，精力恢复不错' : ctrl.text);
+              Navigator.pop(ctx);
+              showSamesoulToast(context, '已写入健康记忆（仅健康管家可见） · 亲密度 +5');
+            },
+            child: const Text('保存记录'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = SamesoulScope.of(context);
+    final connected = state.healthDataConnected;
+
+    return SamesoulGradientScaffold(
+      maxWidth: 640,
+      appBar: AppBar(
+        title: const Text('健康', style: SamesoulText.sectionHeader),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: GestureDetector(
+              onTap: () => _openAddHealthNoteDialog(context, state),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF181B20),
+                  borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+                ),
+                child: const Text(
+                  '+ 记录身体感受',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
+        children: [
+          // 1. Health Connect / 穿戴设备同步总控卡
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.88),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Colors.white),
+              boxShadow: SamesoulShadow.card,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFF05A5A),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.favorite_rounded, color: Colors.white, size: 21),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            connected ? '已同步智能手表与 Health Connect' : '尚未连接健康数据源（0 条数据）',
+                            style: SamesoulText.cardTitle,
+                          ),
+                          const SizedBox(height: 2),
+                          const Text('🔒 隐私隔离：仅本人与「健康管家」可读取原始趋势', style: SamesoulText.rowSubtitle),
+                        ],
+                      ),
+                    ),
+                    SamesoulSwitch(
+                      value: connected,
+                      onChanged: (v) {
+                        state.setHealthDataConnected(v);
+                        showSamesoulToast(context, v ? '已连接同步健康生理指标' : '已切换为未连接空状态预览');
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const AppConnectorsScreen()),
+                      ),
+                      icon: const Icon(Icons.link_rounded, size: 16),
+                      label: const Text('管理连接应用 ›', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                    ),
+                    TextButton.icon(
+                      onPressed: () {
+                        state.setMallCategory('智能穿戴');
+                        Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const HardwareMallScreen()),
+                        );
+                      },
+                      icon: const Icon(Icons.shopping_bag_outlined, size: 16),
+                      label: const Text('选购 Ring Air 智能戒指 ›', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // 2. 四宫格指标详卡
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 1.45,
+            children: [
+              _HealthDetailMetricCard(
+                icon: Icons.nightlight_round,
+                iconColor: const Color(0xFF2584E8),
+                title: '睡眠时长',
+                value: connected ? '5 小时 40 分' : '-- 小时 -- 分钟',
+                note: connected ? '深睡 1小时18分 · 较均值少 50m' : '连接 Health Connect 后显示',
+              ),
+              _HealthDetailMetricCard(
+                icon: Icons.favorite_rounded,
+                iconColor: const Color(0xFFF97316),
+                title: '静息心率',
+                value: connected ? '68 次/分' : '-- 次/分',
+                note: connected ? '近 7 日均值 67 次/分 · 平稳' : '连接手表或智能戒指后显示',
+              ),
+              _HealthDetailMetricCard(
+                icon: Icons.favorite_rounded,
+                iconColor: const Color(0xFFF59E0B),
+                title: '心率变异性 (HRV)',
+                value: connected ? '42 毫秒' : '-- 毫秒',
+                note: connected ? '恢复指数偏紧 · 建议早点休息' : '全天候评估压力与精力恢复',
+              ),
+              _HealthDetailMetricCard(
+                icon: Icons.directions_walk_rounded,
+                iconColor: const Color(0xFF22C55E),
+                title: '今日步数',
+                value: connected ? '6,840 步' : '-- 步',
+                note: connected ? '消耗 245 千卡 · 距目标差 1,160 步' : '开启手机或手表计步授权',
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+
+          // 3. 健康洞察（先问再记）
+          const SamesoulSectionLabel('健康洞察 · 先问再记（防幻觉求证）'),
+          const SizedBox(height: 6),
+          SamesoulCard(
+            color: Colors.white.withValues(alpha: 0.92),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  state.bodyHypothesisConfirmed
+                      ? '✓ ${state.bodyHypothesisResult}'
+                      : '连续 5 天睡眠不足 6 小时、HRV 偏紧 (42ms)，是因为近期冲刺换工作阶段性熬夜吗？',
+                  style: SamesoulText.cardTitle,
+                ),
+                const SizedBox(height: 6),
+                const Text('确认后才会写入你的长期身体档案，并联动调整晚间简报提醒时间。', style: SamesoulText.rowSubtitle),
+                if (!state.bodyHypothesisConfirmed) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SamesoulButton(
+                          label: '是的，阶段性忙',
+                          primary: true,
+                          onTap: () {
+                            state.confirmBodyHypothesis('已确认：冲刺面试阶段性晚睡（晚间简报 22:20 轻柔提醒）');
+                            showSamesoulToast(context, '已写入健康洞察 · 亲密度 +2');
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: SamesoulButton(
+                          label: '平时习惯如此',
+                          onTap: () {
+                            state.confirmBodyHypothesis('已确认：日常作息偏晚，不频繁打扰');
+                            showSamesoulToast(context, '已记录作息习惯 · 亲密度 +2');
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+
+          // 4. 身体感受与手动记录时间线
+          const SamesoulSectionLabel('身体状态记录'),
+          const SizedBox(height: 6),
+          SamesoulGroupedList(
+            children: [
+              for (final note in state.healthManualNotes)
+                SamesoulRow(
+                  leading: const Icon(Icons.healing_outlined, color: SamesoulColors.memoryGreen, size: 20),
+                  title: note,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HealthDetailMetricCard extends StatelessWidget {
+  const _HealthDetailMetricCard({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.value,
+    required this.note,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String value;
+  final String note;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white),
+        boxShadow: SamesoulShadow.card,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 17, color: iconColor),
+              const SizedBox(width: 6),
+              Text(title, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: SamesoulColors.secondaryInk)),
+            ],
+          ),
+          const Spacer(),
+          Text(value, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: SamesoulColors.ink)),
+          const SizedBox(height: 3),
+          Text(
+            note,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11, color: SamesoulColors.mutedInk),
+          ),
+        ],
+      ),
     );
   }
 }

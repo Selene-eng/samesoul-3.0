@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
+import '../chat/briefing_edit_screen.dart';
 import '../chat/chat_screens.dart';
 
 /// Tab 2：任务模板库与定时云端沙盒（11 大类含「家庭」任务模板 + 云端沙盒）
@@ -371,23 +372,35 @@ class _ScheduledAndSandboxView extends StatelessWidget {
         ],
 
         const SizedBox(height: 6),
-        const SamesoulSectionLabel('固定节律定时任务'),
+        SamesoulSectionLabel(
+          '固定节律定时任务',
+          actionText: '编辑早晚简报 ›',
+          onAction: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const BriefingEditScreen()),
+          ),
+        ),
         SamesoulGroupedList(
           children: [
             SamesoulRow(
-              title: '每天 08:00 早报推进',
-              subtitle: '汇总硬日程、到期承诺与预拟回复草稿',
+              title: '早间简报（${state.morningBriefSchedule}）',
+              subtitle: '点击编辑执行时间与内容偏好 · 汇总硬日程与预拟草稿',
               trailing: SamesoulSwitch(
-                value: state.scheduleSwitches['daily_morning'] ?? true,
-                onChanged: (_) => state.toggleSchedule('daily_morning'),
+                value: state.morningBriefEnabled,
+                onChanged: (v) => state.setBriefingEnabled(isMorning: true, enabled: v),
+              ),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const BriefingEditScreen()),
               ),
             ),
             SamesoulRow(
-              title: '每晚 22:00 晚报复盘 & 睡眠守护',
-              subtitle: '复盘当日完成度，结合手表 HRV 轻柔提醒休息',
+              title: '晚间简报（${state.eveningBriefSchedule}）',
+              subtitle: '点击编辑执行时间与内容偏好 · 复盘当日完成度与睡眠守护',
               trailing: SamesoulSwitch(
-                value: state.scheduleSwitches['daily_evening'] ?? true,
-                onChanged: (_) => state.toggleSchedule('daily_evening'),
+                value: state.eveningBriefEnabled,
+                onChanged: (v) => state.setBriefingEnabled(isMorning: false, enabled: v),
+              ),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const BriefingEditScreen()),
               ),
             ),
             SamesoulRow(

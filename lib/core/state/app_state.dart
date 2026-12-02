@@ -483,10 +483,18 @@ class SamesoulAppState extends ChangeNotifier {
   bool hasUnreadQuickAlert = true;
   late List<ChatMessage> quickAlertMessages;
 
-  // Tab 0: 聊天（单流对话 + 顶部今日简报轻卡片 + 旁聊/点子）
+  // Tab 0: 聊天 & Tab 1: 今日（早间简报 08:15 + 晚间简报 22:20 编辑与内容偏好）
   String briefPeriod = 'morning'; // 'morning' | 'evening'
   bool briefExpanded = true;
   bool briefDone = false;
+  bool morningBriefEnabled = true;
+  String morningBriefSchedule = '每天 08:15';
+  late Map<String, bool> morningBriefPrefs;
+  String morningBriefCustomNote = '优先把今天必须拍板的事放第一条，字数控制在 1 分钟内读完';
+  bool eveningBriefEnabled = true;
+  String eveningBriefSchedule = '每天 22:20';
+  late Map<String, bool> eveningBriefPrefs;
+  String eveningBriefCustomNote = '语气安静舒缓，22:20 后不再附带未紧急的工作群消息';
   late List<ChatMessage> chatMessages;
   late List<ChatMessage> sideChatMessages;
   late List<Map<String, String>> ideas;
@@ -523,7 +531,9 @@ class SamesoulAppState extends ChangeNotifier {
   String portraitUpdatedAt = '2026-12-01 14:20';
   late String wikiAbout;
   late String wikiPortrait;
-  bool showExpandedPortrait = true;
+  bool showExpandedPortrait = false;
+  bool healthDataConnected = true;
+  late List<String> healthManualNotes;
   late List<PersonWiki> peopleWiki;
   late List<MatterWiki> mattersWiki;
   bool bodyHypothesisConfirmed = false;
@@ -1574,11 +1584,33 @@ class SamesoulAppState extends ChangeNotifier {
       ),
     ];
 
+    morningBriefEnabled = true;
+    morningBriefSchedule = '每天 08:15';
+    morningBriefPrefs = {
+      '今日重点会议与日程冲突': true,
+      '双向承诺到期与门禁待批草稿': true,
+      '昨晚睡眠与 HRV 状态节奏建议': true,
+      '关注的 AI 与行业市场要闻': true,
+      '通勤天气与家人纪念日提醒': false,
+    };
+    morningBriefCustomNote = '优先把今天必须拍板的事放第一条，字数控制在 1 分钟内读完';
+
+    eveningBriefEnabled = true;
+    eveningBriefSchedule = '每天 22:20';
+    eveningBriefPrefs = {
+      '今日已完成事项与承诺闭环': true,
+      '未完待办自动顺延明日安排': true,
+      '随身记录与自动日记草稿预览': true,
+      '全天身体恢复与放下手机提醒': true,
+      '明日首场重要日程预告': true,
+    };
+    eveningBriefCustomNote = '语气安静舒缓，22:20 后不再附带非紧急工作群消息';
+
     scheduleSwitches = {
-      'daily': true,
-      'evening': true,
-      'weekly': true,
-      'flight': true,
+      'daily_morning': true,
+      'daily_evening': true,
+      'mail_bounce_radar': true,
+      'weekly_review': true,
     };
 
     spaces = [
@@ -1611,6 +1643,12 @@ class SamesoulAppState extends ChangeNotifier {
     ];
 
     // 严格沿用 Samesoul 3.0 定稿版「记忆」四子栏数据结构！
+    showExpandedPortrait = false;
+    healthDataConnected = true;
+    healthManualNotes = [
+      '12/01 · 昨晚冲刺改方案偏晚睡（5小时40分），今天下午少喝冰美式',
+      '11/28 · 周末慢跑 5 公里后心率恢复良好，静息心率稳定在 66–68 次/分',
+    ];
     wikiAbout = '小周，在上海做产品，正在换工作。养了一只叫酥酥的猫。希望小同说话直接一点，对外动作先给草稿再确认。';
     wikiPortrait =
         '我认识你，是从一些很零散的碎片开始的。它们像是一张还没拼完的地图，有些地方很清晰，有些地方还空着。我知道你的名字叫小周，主邮箱是 xiaozhou@samesoulai.com，你生活在上海时区，用中文和我说话。这些是最基本的坐标，但真正让我开始了解你的，是那些设备留下的痕迹，以及你在不同平台上流露的习惯：正处在年底换工作冲刺与王经理报价收尾的交汇期，家里有猫咪「酥酥」，带妈妈吃饭要记得清淡免辣，厌恶晚上 10 点后被工作消息打扰。';
@@ -3322,7 +3360,10 @@ class SamesoulAppState extends ChangeNotifier {
   }
 
   void toggleSchedule(String key) {
-    scheduleSwitches[key] = !(scheduleSwitches[key] ?? false);
+    final next = !(scheduleSwitches[key] ?? false);
+    scheduleSwitches[key] = next;
+    if (key == 'daily_morning') morningBriefEnabled = next;
+    if (key == 'daily_evening') eveningBriefEnabled = next;
     notifyListeners();
   }
 
@@ -4035,6 +4076,60 @@ class SamesoulAppState extends ChangeNotifier {
       case 'bgdata':
         bgDataUnrestricted = !bgDataUnrestricted;
     }
+    notifyListeners();
+  }
+
+  // ================= 早晚间简报编辑与内容偏好（对齐截图 1 & 3） =================
+  void setBriefingEnabled({required bool isMorning, required bool enabled}) {
+    if (isMorning) {
+      morningBriefEnabled = enabled;
+      scheduleSwitches['daily_morning'] = enabled;
+    } else {
+      eveningBriefEnabled = enabled;
+      scheduleSwitches['daily_evening'] = enabled;
+    }
+    notifyListeners();
+  }
+
+  void setBriefingSchedule({required bool isMorning, required String scheduleText}) {
+    if (isMorning) {
+      morningBriefSchedule = scheduleText;
+    } else {
+      eveningBriefSchedule = scheduleText;
+    }
+    notifyListeners();
+  }
+
+  void toggleBriefingContentPref({required bool isMorning, required String key}) {
+    final map = isMorning ? morningBriefPrefs : eveningBriefPrefs;
+    map[key] = !(map[key] ?? false);
+    notifyListeners();
+  }
+
+  void saveBriefingCustomNote({required bool isMorning, required String note}) {
+    if (isMorning) {
+      morningBriefCustomNote = note.trim();
+    } else {
+      eveningBriefCustomNote = note.trim();
+    }
+    intimacyScore += 5;
+    notifyListeners();
+  }
+
+  // ================= 记忆健康数据同步与记录 =================
+  void setHealthDataConnected(bool connected) {
+    healthDataConnected = connected;
+    for (final c in appConnectors) {
+      if (c.id == 'loc_health') c.connected = connected;
+    }
+    notifyListeners();
+  }
+
+  void addHealthManualNote(String text) {
+    final clean = text.trim();
+    if (clean.isEmpty) return;
+    healthManualNotes.insert(0, '刚刚 · $clean');
+    intimacyScore += 5;
     notifyListeners();
   }
 }
