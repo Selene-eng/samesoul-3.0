@@ -117,6 +117,26 @@ class _MainShellState extends State<MainShell> {
                   },
                 ),
                 SamesoulRow(
+                  leading: const Icon(Icons.palette_outlined, color: Color(0xFFEC4899)),
+                  title: 'AI 生成图片 / 治愈插画',
+                  subtitle: '多轮追问画风或一句话直出，自动归档至「资料库 · 影音内容」',
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    state.setTab(0);
+                    state.sendChatMessage('生成个图片');
+                  },
+                ),
+                SamesoulRow(
+                  leading: const Icon(Icons.movie_creation_outlined, color: Color(0xFF7C3AED)),
+                  title: 'AI 生成动态短视频',
+                  subtitle: '支持大女主古装、街头慢镜头等主题，支持对话流内直接播放',
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    state.setTab(0);
+                    state.sendChatMessage('生成个视频');
+                  },
+                ),
+                SamesoulRow(
                   leading: const Icon(Icons.upload_file_rounded, color: Color(0xFFD97706)),
                   title: '上传文档至记忆文件夹',
                   subtitle: '支持 PDF / 表格 / Markdown，自动建立本地索引',

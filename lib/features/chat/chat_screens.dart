@@ -9,6 +9,7 @@ import 'agent_trace_and_gateway_screen.dart';
 import 'briefing_edit_screen.dart';
 import 'doubao_for_you_feed.dart';
 import 'doubao_rich_outputs.dart';
+import 'media_generation_widgets.dart';
 import 'muse_feed_and_drawer.dart';
 
 /// Tab 0：聊天主页（对齐豆包顶部居中悬浮形象胶囊 + 多方案交互式行程地图输出 + 回到底部 `↓` + 云电脑/Muse动态/点子/旁聊）
@@ -51,6 +52,9 @@ class _ChatHomeTabState extends State<ChatHomeTab> {
         state.setTaskViewMode(1);
       case 'mem_docs':
         state.setMemorySubTab(3);
+        state.setLibraryContentTab(0);
+      case 'mem_media':
+        state.openMediaGalleryTab();
       case 'mem_archive':
         state.setMemorySubTab(0);
       case 'mem_rec':
@@ -772,9 +776,20 @@ class ChatBubbleItem extends StatelessWidget {
               ),
             ),
           ),
-        Align(
-          alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-          child: GestureDetector(
+
+        // 1:1 复刻截图 1 & 3：独立圆角图片 / 可播放视频气泡（无外层灰底包裹）
+        if (msg.standaloneMedia != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: GeneratedMediaChatCard(item: msg.standaloneMedia!),
+          )
+        else
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Align(
+                alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+                child: GestureDetector(
             onLongPress: isUser
                 ? null
                 : () {
@@ -1030,7 +1045,28 @@ class ChatBubbleItem extends StatelessWidget {
             ),
             ),
           ),
-        ),
+          ),
+              // 1:1 复刻截图 1 & 3：用户气泡右下角悬浮「👍」贴纸反馈徽章
+              if (msg.reactionEmoji != null)
+                Positioned(
+                  right: 2,
+                  bottom: -11,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF3F4F6),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: Colors.white, width: 1.5),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0x14000000), blurRadius: 6, offset: Offset(0, 2)),
+                      ],
+                    ),
+                    child: Text(msg.reactionEmoji!, style: const TextStyle(fontSize: 13.5, height: 1.1)),
+                  ),
+                ),
+            ],
+          ),
+        if (msg.reactionEmoji != null) const SizedBox(height: 8),
 
         // Output 要素 4：后续跟进建议芯片（点击直接触发下一轮 Agent 对话或打开链路透视）
         if (!isUser && msg.agentTrace != null && msg.agentTrace!.followUpSuggestions.isNotEmpty)

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
+import '../chat/media_generation_widgets.dart';
 import '../me/family_and_mall_screens.dart';
 import '../me/me_screens.dart';
 
@@ -1390,8 +1391,123 @@ class _KnowledgeDocsSubView extends StatelessWidget {
     final myDocs = filtered.where((d) => !d.isAiGenerated).toList();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 4, 18, 22),
+      padding: const EdgeInsets.fromLTRB(18, 4, 18, 26),
       children: [
+        // 1:1 复刻截图 2：顶部白底大圆角胶囊分段切换「文件 | 影音内容」
+        Container(
+          height: 48,
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: const Color(0xFFECEFF3), width: 1.2),
+            boxShadow: const [
+              BoxShadow(color: Color(0x06000000), blurRadius: 8, offset: Offset(0, 2)),
+            ],
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => state.setLibraryContentTab(0),
+                  child: Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: state.libraryContentTab == 0 ? const Color(0xFFF2F3F5) : Colors.transparent,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '文件',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: state.libraryContentTab == 0 ? FontWeight.w700 : FontWeight.w500,
+                        color: const Color(0xFF111111),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => state.setLibraryContentTab(1),
+                  child: Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: state.libraryContentTab == 1 ? const Color(0xFFF2F3F5) : Colors.transparent,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '影音内容',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: state.libraryContentTab == 1 ? FontWeight.w700 : FontWeight.w500,
+                        color: const Color(0xFF111111),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        if (state.libraryContentTab == 1) ...[
+          // ==================== 1:1 复刻截图 2：「影音内容」三列紧凑圆角相册宫格 ====================
+          ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: state.generatedMediaItems.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                crossAxisSpacing: 2.5,
+                mainAxisSpacing: 2.5,
+                childAspectRatio: 1.0,
+              ),
+              itemBuilder: (context, idx) {
+                final item = state.generatedMediaItems[idx];
+                final isLastIncompleteRight = idx == state.generatedMediaItems.length - 1 &&
+                    state.generatedMediaItems.length % 3 != 0;
+                final isFirstOfLastRow = idx >= (state.generatedMediaItems.length - (state.generatedMediaItems.length % 3 == 0 ? 3 : state.generatedMediaItems.length % 3)) &&
+                    idx % 3 == 0;
+                return ClipRRect(
+                  borderRadius: BorderRadius.only(
+                    bottomLeft: isFirstOfLastRow ? const Radius.circular(20) : Radius.zero,
+                    bottomRight: isLastIncompleteRight ? const Radius.circular(20) : Radius.zero,
+                  ),
+                  child: MediaGallerySquareTile(item: item),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: SamesoulButton(
+                  label: '🎨 去对话生成新图片',
+                  primary: true,
+                  onTap: () {
+                    state.setTab(0);
+                    state.sendChatMessage('生成个图片');
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: SamesoulButton(
+                  label: '🎬 去对话生成短视频',
+                  onTap: () {
+                    state.setTab(0);
+                    state.sendChatMessage('生成个视频');
+                  },
+                ),
+              ),
+            ],
+          ),
+        ] else ...[
         Row(
           children: [
             Expanded(
@@ -1640,6 +1756,7 @@ class _KnowledgeDocsSubView extends StatelessWidget {
                 ),
             ],
           ),
+        ],
       ],
     );
   }

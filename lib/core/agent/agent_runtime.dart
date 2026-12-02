@@ -56,6 +56,9 @@ class AgentTurnResult {
     this.richWidgetType,
     this.actionLabel,
     this.actionRoute,
+    this.generatedMedia,
+    this.followUpBubbleText,
+    this.userReactionEmoji,
   });
 
   final String replyText; // 输出 1：回答文本
@@ -64,6 +67,9 @@ class AgentTurnResult {
   final String? richWidgetType;
   final String? actionLabel;
   final String? actionRoute;
+  final GeneratedMediaItem? generatedMedia;
+  final String? followUpBubbleText;
+  final String? userReactionEmoji;
 }
 
 class SamesoulAgentRuntime {
@@ -99,6 +105,8 @@ class SamesoulAgentRuntime {
       'create_sentinel_approval（生成 80% 预拟草稿送审 · 🔒 Sentinel 门禁）',
       'add_promise_ledger（记录双向承诺账本 · 🔒 今日事务）',
       'plan_multi_route_map（多方案交互式行程地图引擎 · 🔒 出行与位置）',
+      'generate_image（AI 多风格图像生成并自动归档「影音内容」· 🔒 创意画布）',
+      'generate_video（AI 动态短视频生成并自动归档「影音内容」· 🔒 创意视频引擎）',
       if (cloudPcOnline) 'run_cloud_pc_task（Linux 2vCPU/4GB 云电脑：表格/调研文档/网页小游戏）',
       for (final sk in authorizedSkills) 'skill:${sk.slug}（${sk.title} · 🔒 ${sk.scopeLock}）',
       for (final ex in activeExperts) 'expert:${ex.name}（🔒 ${ex.scope}）',
@@ -350,6 +358,34 @@ ${injectedTools.map((e) => '- $e').join('\n')}
           },
         },
       },
+      {
+        'type': 'function',
+        'function': {
+          'name': 'generate_image',
+          'description': '根据用户描述的主题或画风生成高清图片/插画，并自动存入资料库「影音内容」',
+          'parameters': {
+            'type': 'object',
+            'properties': {
+              'prompt': {'type': 'string', 'description': '画面主题与风格描述，如可爱风小动物、赛博都市、古桥夜色'},
+            },
+            'required': ['prompt'],
+          },
+        },
+      },
+      {
+        'type': 'function',
+        'function': {
+          'name': 'generate_video',
+          'description': '根据用户描述的主题或镜头语言生成可播放短视频，并自动存入资料库「影音内容」',
+          'parameters': {
+            'type': 'object',
+            'properties': {
+              'prompt': {'type': 'string', 'description': '视频主题描述，如大女主古装气场、街头慢镜头、喜庆团聚'},
+            },
+            'required': ['prompt'],
+          },
+        },
+      },
       if (cloudPcOnline)
         {
           'type': 'function',
@@ -376,6 +412,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
     String? actionLabel,
     String? actionRoute,
     String? taskResultSummary,
+    GeneratedMediaItem? generatedMedia,
   }) _executeToolOnState({
     required SamesoulAppState state,
     required String toolName,
@@ -383,6 +420,39 @@ ${injectedTools.map((e) => '- $e').join('\n')}
   }) {
     final argsJson = jsonEncode(args);
     switch (toolName) {
+      case 'generate_image':
+      case 'generate_video':
+        final isVid = toolName == 'generate_video';
+        final rawPrompt = (args['prompt'] ?? (isVid ? '大女主风电影感镜头' : '可爱风治愈小动物水彩画')).toString().trim();
+        final preset = _matchMediaPreset(rawPrompt, isVid: isVid);
+        final cleanStyle = rawPrompt.length > 10 ? rawPrompt.substring(0, 10) : rawPrompt;
+        if (cleanStyle.isNotEmpty) {
+          state.lastMediaStyleHint = cleanStyle.endsWith('风') ? cleanStyle : '$cleanStyle风';
+        }
+        final item = GeneratedMediaItem(
+          id: 'med_${DateTime.now().millisecondsSinceEpoch}',
+          isVideo: isVid,
+          title: isVid ? 'AI 短视频 · $rawPrompt' : 'AI 绘图中枢 · $rawPrompt',
+          prompt: rawPrompt,
+          artPreset: preset,
+          createdTime: '刚刚 · 对话生成',
+          durationSeconds: isVid ? 6 : 0,
+        );
+        state.generatedMediaItems.insert(0, item);
+        return (
+          log: AgentToolCallLog(
+            toolName: toolName,
+            argumentsJson: argsJson,
+            resultSummary: '已生成${isVid ? " 6s 动态视频" : "高清插画"}《$rawPrompt》并归档至「资料库 → 影音内容」首格',
+            scopeLock: '🔒 创意媒体与影音资料库',
+          ),
+          richWidgetType: null,
+          actionLabel: '去「资料库 · 影音内容」查看',
+          actionRoute: 'mem_media',
+          taskResultSummary: '${isVid ? "视频" : "图片"}已生成并自动归档至「影音内容」',
+          generatedMedia: item,
+        );
+
       case 'update_memory_preference':
         final action = (args['action'] ?? 'append_preference').toString();
         final val = (args['value'] ?? '').toString().trim();
@@ -400,6 +470,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
             actionLabel: '查看我的档案',
             actionRoute: 'mem_archive',
             taskResultSummary: '偏好记忆已更新：专属称呼 →「$val」',
+            generatedMedia: null,
           );
         } else if (action == 'forget') {
           return (
@@ -413,6 +484,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
             actionLabel: null,
             actionRoute: null,
             taskResultSummary: '已执行记忆遗忘：「$val」不再被专家召回',
+            generatedMedia: null,
           );
         } else {
           state.addNoteToFolder('mf_about', '对话自动沉淀偏好', val);
@@ -428,6 +500,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
             actionLabel: '查看记忆文件夹',
             actionRoute: 'mem_archive',
             taskResultSummary: '新偏好已写入长期记忆：「$val」',
+            generatedMedia: null,
           );
         }
 
@@ -457,6 +530,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
           actionLabel: '去「猜你想要」查看新卡片',
           actionRoute: 'for_you_feed',
           taskResultSummary: '「猜你想要」已置顶更新：《$recTitle》',
+          generatedMedia: null,
         );
 
       case 'create_scheduled_task':
@@ -474,6 +548,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
           actionLabel: '查看任务与定时',
           actionRoute: 'work_tasks',
           taskResultSummary: '定时任务已建好：$schedule · $title',
+          generatedMedia: null,
         );
 
       case 'create_sentinel_approval':
@@ -500,6 +575,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
           actionLabel: '去今日门禁点头放行',
           actionRoute: 'work_today',
           taskResultSummary: '门禁确认单已就绪：《$title》',
+          generatedMedia: null,
         );
 
       case 'plan_multi_route_map':
@@ -524,6 +600,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
           actionLabel: null,
           actionRoute: null,
           taskResultSummary: '多方案交互式行程地图 + 景区好评榜团购卡片已渲染',
+          generatedMedia: null,
         );
 
       case 'run_cloud_pc_task':
@@ -540,6 +617,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
             actionLabel: null,
             actionRoute: null,
             taskResultSummary: '网页小游戏已在云电脑构建就绪',
+            generatedMedia: null,
           );
         } else if (kind == 'gold_research_doc') {
           state.addUploadedDoc(
@@ -557,6 +635,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
             actionLabel: '去资料库查看完整文档',
             actionRoute: 'mem_docs',
             taskResultSummary: '调研文档已存入「记忆 → 资料库」',
+            generatedMedia: null,
           );
         } else {
           return (
@@ -570,6 +649,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
             actionLabel: null,
             actionRoute: null,
             taskResultSummary: '结构化商品对比表格已生成',
+            generatedMedia: null,
           );
         }
 
@@ -594,8 +674,38 @@ ${injectedTools.map((e) => '- $e').join('\n')}
           actionLabel: '去今日查看承诺账本',
           actionRoute: 'work_today',
           taskResultSummary: '已同步至双向承诺账本',
+          generatedMedia: null,
         );
     }
+  }
+
+  static String _matchMediaPreset(String prompt, {required bool isVid}) {
+    final p = prompt.toLowerCase();
+    if (p.contains('可爱') || p.contains('猫') || p.contains('兔') || p.contains('仓鼠') || p.contains('动物') || p.contains('萌') || p.contains('水彩')) {
+      return 'cute_trio';
+    }
+    if (p.contains('大女主') || p.contains('古装') || p.contains('红衣') || p.contains('女王') || p.contains('凤冠') || p.contains('霸气')) {
+      return 'empress_heroine';
+    }
+    if (p.contains('古桥') || p.contains('古建') || p.contains('游船') || p.contains('灯火')) {
+      return 'ancient_bridge_night';
+    }
+    if (p.contains('江') || p.contains('毛呢') || p.contains('夜色')) {
+      return 'river_coat';
+    }
+    if (p.contains('贝雷帽') || p.contains('街头')) {
+      return 'beret_street';
+    }
+    if (p.contains('家人') || p.contains('团聚') || p.contains('喜庆') || p.contains('过年')) {
+      return 'family_festive';
+    }
+    if (p.contains('赛博') || p.contains('霓虹') || p.contains('科技') || p.contains('未来')) {
+      return 'cyber_city';
+    }
+    if (p.contains('海') || p.contains('日落') || p.contains('晚霞') || p.contains('星空') || p.contains('风景')) {
+      return 'sunset_beach';
+    }
+    return isVid ? 'empress_heroine' : 'cute_trio';
   }
 
   /// 真实云端大模型（豆包火山方舟 / DeepSeek / OpenAI / Gemini 兼容接口）Tool Calling 循环
@@ -643,6 +753,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
     String? actLabel;
     String? actRoute;
     String? taskSummary;
+    GeneratedMediaItem? genMedia;
 
     String finalContent = (msg['content'] ?? '').toString().trim();
 
@@ -663,6 +774,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
         actLabel ??= exec.actionLabel;
         actRoute ??= exec.actionRoute;
         taskSummary ??= exec.taskResultSummary;
+        genMedia ??= exec.generatedMedia;
 
         followUpMessages.add({
           'role': 'tool',
@@ -715,6 +827,11 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       richWidgetType: richType,
       actionLabel: actLabel,
       actionRoute: actRoute,
+      generatedMedia: genMedia,
+      followUpBubbleText: genMedia == null
+          ? null
+          : (genMedia.isVideo ? '能看到吗？看不到我再重发' : '喜欢不？想换个小动物或者别的画面也可以'),
+      userReactionEmoji: genMedia != null ? '👍' : null,
     );
   }
 
@@ -736,6 +853,9 @@ ${injectedTools.map((e) => '- $e').join('\n')}
     String? actLabel;
     String? actRoute;
     String? taskSummary;
+    GeneratedMediaItem? genMedia;
+    String? followUpBubble;
+    String? reactionEmoji;
     String replyText;
     List<String> suggestions;
 
@@ -744,11 +864,88 @@ ${injectedTools.map((e) => '- $e').join('\n')}
         ? instruction.substring(instruction.indexOf('】\n') + 2).trim()
         : instruction.trim();
     final lower = cleanInput.toLowerCase();
-    final lastAssistantAskedSetting = recentMsgs.isNotEmpty &&
-        recentMsgs.lastWhere((m) => !m.isUser, orElse: () => ChatMessage(isUser: false, text: '')).text.contains('如果是要改称呼，直接写新称呼即可');
+    final lastAssistantText = recentMsgs.isEmpty
+        ? ''
+        : recentMsgs.lastWhere((m) => !m.isUser, orElse: () => ChatMessage(isUser: false, text: '')).text;
+    final lastAssistantAskedSetting = lastAssistantText.contains('如果是要改称呼，直接写新称呼即可');
+    final lastAssistantAskedImageTheme = lastAssistantText.contains('好嘞，画啥？');
+    final lastAssistantAskedVideoTheme = lastAssistantText.contains('拍啥主题？');
 
+    final isBareImageReq = const {
+      '生成个图片',
+      '生成图片',
+      '生成一张图片',
+      '画张图',
+      '帮我画张图',
+      '生成张图',
+      '画个图',
+    }.contains(cleanInput);
+    final isBareVideoReq = const {
+      '生成个视频',
+      '生成视频',
+      '拍个视频',
+      '做个视频',
+      '生成一段视频',
+      '帮我生成个视频',
+    }.contains(cleanInput);
+
+    final isDirectVideoGen = lastAssistantAskedVideoTheme ||
+        ((cleanInput.contains('视频') || cleanInput.contains('短片')) &&
+            (cleanInput.contains('生成') || cleanInput.contains('拍') || cleanInput.contains('做') || cleanInput.contains('换')));
+    final isDirectImageGen = lastAssistantAskedImageTheme ||
+        ((cleanInput.contains('图片') || cleanInput.contains('插画') || cleanInput.contains('画一') || cleanInput.contains('画只') || cleanInput.contains('换个小动物') || cleanInput.contains('配色')) &&
+            (cleanInput.contains('生成') || cleanInput.contains('画') || cleanInput.contains('换') || cleanInput.contains('调整')));
+
+    // 0a) 1:1 复刻截图 1：先说「生成个图片」-> 结合偏好追问主题
+    if (isBareImageReq) {
+      replyText = '好嘞，画啥？还是${state.lastMediaStyleHint}，还是换个主题，给我一句话就行';
+      suggestions = ['可爱风的', '大女主古装风', '江畔夜色人像', '赛博朋克未来都市'];
+    }
+    // 0b) 1:1 复刻截图 3：先说「生成个视频」-> 结合偏好追问主题
+    else if (isBareVideoReq) {
+      replyText = '好呀，拍啥主题？给我一句话就行，还是上次那种${state.lastMediaStyleHint}，或者描述个画面，我直接给你生成';
+      suggestions = ['大女主', '复古贝雷帽街头慢镜头', '家人团聚喜庆花絮'];
+    }
+    // 0c) 执行 AI 视频生成（多轮承接或一句话直出 -> 用户气泡贴 👍 + 三段式视频气泡 + 自动归档影音内容）
+    else if (isDirectVideoGen) {
+      final exec = _executeToolOnState(
+        state: state,
+        toolName: 'generate_video',
+        args: {'prompt': cleanInput},
+      );
+      executedLogs.add(exec.log);
+      actLabel = exec.actionLabel;
+      actRoute = exec.actionRoute;
+      taskSummary = exec.taskResultSummary;
+      genMedia = exec.generatedMedia;
+      reactionEmoji = '👍';
+      final label = cleanInput.replaceAll(RegExp(r'(帮我|生成个|生成一段|生成|视频|短片|的)'), '').trim();
+      final shortTheme = label.isEmpty ? '大女主' : (label.length > 8 ? label.substring(0, 8) : label);
+      replyText = '$shortTheme来了，气场拉满 👑';
+      followUpBubble = '能看到吗？看不到我再重发';
+      suggestions = ['生成个图片', '去「资料库 · 影音内容」看刚生成的视频'];
+    }
+    // 0d) 执行 AI 图像生成（多轮承接或一句话直出 -> 用户气泡贴 👍 + 三段式水彩插画气泡 + 自动归档影音内容）
+    else if (isDirectImageGen) {
+      final exec = _executeToolOnState(
+        state: state,
+        toolName: 'generate_image',
+        args: {'prompt': cleanInput},
+      );
+      executedLogs.add(exec.log);
+      actLabel = exec.actionLabel;
+      actRoute = exec.actionRoute;
+      taskSummary = exec.taskResultSummary;
+      genMedia = exec.generatedMedia;
+      reactionEmoji = '👍';
+      final label = cleanInput.replaceAll(RegExp(r'(帮我|生成一张|生成个|生成|图片|插画|的)'), '').trim();
+      final shortTheme = label.isEmpty ? '可爱风' : (label.length > 8 ? label.substring(0, 8) : label);
+      replyText = '$shortTheme来啦 🐰';
+      followUpBubble = '喜欢不？想换个小动物或者别的画面也可以';
+      suggestions = ['生成个视频', '换个赛博朋克霓虹风格试试'];
+    }
     // 0) 复刻截图 3：用户发送「帮我修改设定：」（尚未带具体新设定值）-> 引导回复称呼/语气/偏好/长期目标
-    if (!isSideChat &&
+    else if (!isSideChat &&
         (cleanInput == '帮我修改设定' || cleanInput == '帮我修改设定：' || cleanInput == '帮我修改设定:' || cleanInput == '修改设定')) {
       replyText = '可以修改。请告诉我具体要改哪一项，比如称呼、回复语气、偏好或长期目标；如果是要改称呼，直接写新称呼即可。';
       suggestions = ['皇上', '以后叫我老板', '回复语气简洁干练一点'];
@@ -1078,6 +1275,9 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       richWidgetType: richType,
       actionLabel: actLabel,
       actionRoute: actRoute,
+      generatedMedia: genMedia,
+      followUpBubbleText: followUpBubble,
+      userReactionEmoji: reactionEmoji,
     );
   }
 }

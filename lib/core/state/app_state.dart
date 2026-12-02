@@ -41,6 +41,28 @@ class ForYouFeedItem {
   String? feedbackState; // 'like' | 'dislike' | null
 }
 
+class GeneratedMediaItem {
+  const GeneratedMediaItem({
+    required this.id,
+    required this.isVideo,
+    required this.title,
+    required this.prompt,
+    required this.artPreset,
+    required this.createdTime,
+    this.durationSeconds = 6,
+    this.networkUrl,
+  });
+
+  final String id;
+  final bool isVideo; // false = 图片, true = 视频（带居中白色 ▶ 播放标，点击可播放）
+  final String title;
+  final String prompt;
+  final String artPreset; // 'cute_trio' | 'empress_heroine' | 'river_coat' | 'ancient_bridge_night' | 'vlog_soft' | 'vlog_sun' | 'beret_street' | 'family_festive' | 'cyber_city' | 'sunset_beach'
+  final String createdTime;
+  final int durationSeconds;
+  final String? networkUrl;
+}
+
 class ChatMessage {
   ChatMessage({
     required this.isUser,
@@ -56,6 +78,8 @@ class ChatMessage {
     this.isPendingThinking = false,
     this.quotedText,
     this.quotedEmoji,
+    this.reactionEmoji,
+    this.standaloneMedia,
   });
   final bool isUser;
   String text;
@@ -70,6 +94,8 @@ class ChatMessage {
   bool isPendingThinking;
   final String? quotedText; // 1:1 复刻截图 3：蓝底气泡顶部引用条与输入框上方引用上下文
   final String? quotedEmoji;
+  String? reactionEmoji; // 1:1 复刻生图/生视频截图：用户气泡右下角悬浮「👍」贴纸反馈
+  GeneratedMediaItem? standaloneMedia; // 独立圆角图片或带 ▶ 播放标的视频卡片气泡
 }
 
 class ApprovalItem {
@@ -760,6 +786,9 @@ class SamesoulAppState extends ChangeNotifier {
   bool libraryGridMode = false; // false: 显示为列表 ✓ | true: 以网格显示
   String librarySortMode = 'opened'; // 'modified' | 'opened' | 'name'
   bool showSystemMemoryFiles = false;
+  int libraryContentTab = 0; // 0: 文件 | 1: 影音内容（1:1 复刻截图 2 资料库三列图片/视频宫格）
+  String lastMediaStyleHint = '大女主风';
+  late List<GeneratedMediaItem> generatedMediaItems;
 
   bool allowCommunityDevices = false; // 设备 → 开发者模式 → 允许社群设备
   int chatBubbleThemeIndex = 1; // 默认 1 使用豆包同款亮皇家蓝气泡 (#0F6CF2) + 纯白文字；在「外观」可实时切换 7 色
@@ -968,12 +997,146 @@ class SamesoulAppState extends ChangeNotifier {
         isUser: false,
         text: '可以修改。请告诉我具体要改哪一项，比如称呼、回复语气、偏好或长期目标；如果是要改称呼，直接写新称呼即可。',
       ),
+      // 1:1 复刻生视频 + 生图多轮对话流（大女主视频 + 可爱风三小只插画）
+      ChatMessage(
+        isUser: true,
+        text: '大女主',
+        reactionEmoji: '👍',
+      ),
+      ChatMessage(
+        isUser: false,
+        text: '大女主来了，气场拉满 👑',
+      ),
+      ChatMessage(
+        isUser: false,
+        text: '',
+        standaloneMedia: const GeneratedMediaItem(
+          id: 'med_init_heroine',
+          isVideo: true,
+          title: '古装大女主 · 红金凤冠电影感短片',
+          prompt: '大女主风，红金刺绣华服与珠翠步摇，暗调暖烛电影级特写镜头',
+          artPreset: 'empress_heroine',
+          createdTime: '10:53',
+          durationSeconds: 6,
+        ),
+      ),
+      ChatMessage(
+        isUser: false,
+        text: '能看到吗？看不到我再重发',
+      ),
+      ChatMessage(
+        isUser: true,
+        text: '生成个图片',
+      ),
+      ChatMessage(
+        isUser: false,
+        text: '好嘞，画啥？还是大女主风，还是换个主题，给我一句话就行',
+      ),
+      ChatMessage(
+        isUser: true,
+        text: '可爱风的',
+        reactionEmoji: '👍',
+      ),
+      ChatMessage(
+        isUser: false,
+        text: '可爱风来啦 🐰',
+      ),
+      ChatMessage(
+        isUser: false,
+        text: '',
+        standaloneMedia: const GeneratedMediaItem(
+          id: 'med_init_cute',
+          isVideo: false,
+          title: '治愈水彩 · 垂耳兔、蓝帽小橘猫与松果仓鼠',
+          prompt: '可爱风治愈手绘水彩：抱胡萝卜的垂耳兔、戴蓝色毛线帽的小橘猫与抱橡果的小仓鼠，星星云朵蘑菇草地',
+          artPreset: 'cute_trio',
+          createdTime: '10:53',
+        ),
+      ),
+      ChatMessage(
+        isUser: false,
+        text: '喜欢不？想换个小动物或者别的画面也可以',
+        actionLabel: '去「资料库 · 影音内容」查看全部',
+        actionRoute: 'mem_media',
+      ),
       // 1:1 复刻截图顶部的「✦ 主动推送」+ 👍 有用 / 👎 没用 闭环反馈卡片
       ChatMessage(
         isUser: false,
         isProactivePush: true,
         feedbackState: 'useful',
         text: '小周，你之前想建的每日英语单词推送一直没建成；现在定时任务名额空出来了。要我现在按每天 07:07、5 个单词（含释义、音标、例句和记忆提示）帮你建好吗？',
+      ),
+    ];
+
+    generatedMediaItems = [
+      const GeneratedMediaItem(
+        id: 'med_1',
+        isVideo: false,
+        title: '治愈水彩 · 垂耳兔、蓝帽小橘猫与松果仓鼠',
+        prompt: '可爱风治愈手绘水彩：抱胡萝卜的垂耳兔、戴蓝色毛线帽的小橘猫与抱橡果的小仓鼠',
+        artPreset: 'cute_trio',
+        createdTime: '今天 10:53 · 对话生成',
+      ),
+      const GeneratedMediaItem(
+        id: 'med_2',
+        isVideo: true,
+        title: '古装大女主 · 红金凤冠电影感短片',
+        prompt: '大女主风，红金刺绣华服与步摇珠翠，电影级光影微距运镜',
+        artPreset: 'empress_heroine',
+        createdTime: '今天 10:52 · 对话生成',
+        durationSeconds: 6,
+      ),
+      const GeneratedMediaItem(
+        id: 'med_3',
+        isVideo: false,
+        title: '江畔夜色 · 复古灰棕高领毛呢随拍',
+        prompt: '夜晚江边栏杆人像写真，远处对岸暖色灯火倒影，胶片闪光质感',
+        artPreset: 'river_coat',
+        createdTime: '昨天 21:40 · 相册归档',
+      ),
+      const GeneratedMediaItem(
+        id: 'med_4',
+        isVideo: false,
+        title: '古建游船灯火 · 河畔夜景写真',
+        prompt: '古风阁楼夜景金色倒影，石栏杆回眸人像，柔和夜景人像光效',
+        artPreset: 'ancient_bridge_night',
+        createdTime: '昨天 20:15 · 对话生成',
+      ),
+      const GeneratedMediaItem(
+        id: 'med_5',
+        isVideo: true,
+        title: '室内柔和光影 · 日常状态记录片段',
+        prompt: '自然室内柔光近景动态短片，轻微呼吸感镜头推进',
+        artPreset: 'vlog_soft',
+        createdTime: '11月30日 · 随手记视频',
+        durationSeconds: 5,
+      ),
+      const GeneratedMediaItem(
+        id: 'med_6',
+        isVideo: true,
+        title: '午后暖阳人像 · 自然动态特写',
+        prompt: '清透自然光效动态写真，细腻肤质与眼神光捕捉',
+        artPreset: 'vlog_sun',
+        createdTime: '11月29日 · 对话生成',
+        durationSeconds: 6,
+      ),
+      const GeneratedMediaItem(
+        id: 'med_7',
+        isVideo: true,
+        title: '复古灰呢贝雷帽 · 街头慢镜头 Vlog',
+        prompt: '深灰八角贝雷帽穿搭，柔和阳光侧逆光慢动作片段',
+        artPreset: 'beret_street',
+        createdTime: '11月28日 · 相册归档',
+        durationSeconds: 8,
+      ),
+      const GeneratedMediaItem(
+        id: 'med_8',
+        isVideo: true,
+        title: '家人喜庆团聚 · 餐桌热闹花絮记录',
+        prompt: '传统喜庆背景家人欢聚实况短片，温暖纪实色调',
+        artPreset: 'family_festive',
+        createdTime: '11月25日 · 家庭空间同步',
+        durationSeconds: 10,
       ),
     ];
 
@@ -3758,15 +3921,14 @@ class SamesoulAppState extends ChangeNotifier {
     final now = DateTime.now();
     final timeStr = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
 
-    chatMessages.add(
-      ChatMessage(
-        isUser: true,
-        text: trimmed,
-        timeSeparator: timeStr,
-        quotedText: attachedQuote?.displayTitle,
-        quotedEmoji: attachedQuote?.emoji,
-      ),
+    final userMsg = ChatMessage(
+      isUser: true,
+      text: trimmed,
+      timeSeparator: timeStr,
+      quotedText: attachedQuote?.displayTitle,
+      quotedEmoji: attachedQuote?.emoji,
     );
+    chatMessages.add(userMsg);
 
     // 若用户输入导入 skill 指令，同步将技能注册到能力工作台
     if (trimmed.toLowerCase().contains('skill') || trimmed.contains('技能')) {
@@ -3805,16 +3967,58 @@ class SamesoulAppState extends ChangeNotifier {
       isSideChat: false,
     );
 
-    placeholder
-      ..text = result.replyText
-      ..tag = result.tag
-      ..richWidgetType = result.richWidgetType
-      ..actionLabel = result.actionLabel
-      ..actionRoute = result.actionRoute
-      ..agentTrace = result.trace
-      ..isPendingThinking = false;
+    if (result.userReactionEmoji != null) {
+      userMsg.reactionEmoji = result.userReactionEmoji;
+    }
+
+    if (result.generatedMedia != null) {
+      // 1:1 复刻截图 1 & 3 三段式流式体验：① 前置短句气泡 + ② 独立圆角图片/可播放视频卡 + ③ 跟进询问气泡
+      placeholder
+        ..text = result.replyText
+        ..tag = null
+        ..agentTrace = result.trace
+        ..isPendingThinking = false;
+      chatMessages.add(
+        ChatMessage(
+          isUser: false,
+          text: '',
+          standaloneMedia: result.generatedMedia,
+        ),
+      );
+      if (result.followUpBubbleText != null && result.followUpBubbleText!.isNotEmpty) {
+        chatMessages.add(
+          ChatMessage(
+            isUser: false,
+            text: result.followUpBubbleText!,
+            actionLabel: result.actionLabel,
+            actionRoute: result.actionRoute,
+          ),
+        );
+      }
+    } else {
+      placeholder
+        ..text = result.replyText
+        ..tag = result.tag
+        ..richWidgetType = result.richWidgetType
+        ..actionLabel = result.actionLabel
+        ..actionRoute = result.actionRoute
+        ..agentTrace = result.trace
+        ..isPendingThinking = false;
+    }
 
     intimacyScore += 3;
+    notifyListeners();
+  }
+
+  void setLibraryContentTab(int tab) {
+    libraryContentTab = tab.clamp(0, 1);
+    notifyListeners();
+  }
+
+  void openMediaGalleryTab() {
+    activeTab = 3;
+    memorySubTab = 3;
+    libraryContentTab = 1;
     notifyListeners();
   }
 
