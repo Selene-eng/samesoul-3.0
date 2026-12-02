@@ -5,6 +5,7 @@ import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
 import '../me/me_screens.dart';
 import '../work/work_screens.dart';
+import 'agent_trace_and_gateway_screen.dart';
 import 'briefing_edit_screen.dart';
 import 'doubao_rich_outputs.dart';
 import 'muse_feed_and_drawer.dart';
@@ -45,6 +46,8 @@ class _ChatHomeTabState extends State<ChatHomeTab> {
         state.setTaskViewMode(1);
       case 'mem_docs':
         state.setMemorySubTab(3);
+      case 'mem_archive':
+        state.setMemorySubTab(0);
       case 'mem_rec':
         state.setMemorySubTab(1);
       case 'mem_reports':
@@ -720,68 +723,270 @@ class ChatBubbleItem extends StatelessWidget {
     final state = SamesoulScope.of(context);
     final isUser = msg.isUser;
     final swatchBg = SamesoulAppState.museChatSwatchColors[state.chatBubbleThemeIndex];
-    final userBg = state.chatBubbleThemeIndex == 1 ? theme.userBubbleBackgroundColor : swatchBg;
-    final isDarkUserBubble = isUser && state.chatBubbleThemeIndex == 2;
-    return Align(
-      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.84),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
-          decoration: BoxDecoration(
-            color: isUser ? userBg : SamesoulColors.solidSurface.withValues(alpha: 0.92),
-            borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(isUser ? 18 : 6),
-              topRight: Radius.circular(isUser ? 6 : 18),
-              bottomLeft: const Radius.circular(18),
-              bottomRight: const Radius.circular(18),
-            ),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.85)),
-            boxShadow: SamesoulShadow.card,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (msg.tag != null) ...[
-                isUser ? SamesoulBadge(msg.tag!) : SamesoulBadge.blue(msg.tag!),
-                const SizedBox(height: 6),
-              ],
-              Text(
-                msg.text,
-                style: SamesoulText.body.copyWith(
-                  color: isDarkUserBubble ? Colors.white : (isUser ? theme.userBubbleTextColor : SamesoulColors.ink),
-                ),
+    // 默认索引 1 使用截图同款豆包亮皇家蓝气泡 (#0F6CF2) + 纯白文字；若在「外观」选了其他色板则实时响应色板
+    final isRoyalBlueUser = isUser && state.chatBubbleThemeIndex == 1;
+    final userBg = isRoyalBlueUser ? const Color(0xFF0F6CF2) : swatchBg;
+    final isLightTextOnUser = isRoyalBlueUser || (isUser && state.chatBubbleThemeIndex == 2);
+
+    return Column(
+      crossAxisAlignment: isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        if (msg.timeSeparator != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2, bottom: 8),
+            child: Center(
+              child: Text(
+                msg.timeSeparator!,
+                style: const TextStyle(fontSize: 12, color: Color(0xFF8E95A2), fontWeight: FontWeight.w500),
               ),
-              if (msg.richWidgetType != null)
-                DoubaoRichMessageAttachment(type: msg.richWidgetType!),
-              if (msg.actionLabel != null && onActionTap != null) ...[
-                const SizedBox(height: 9),
-                GestureDetector(
-                  onTap: onActionTap,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
-                    decoration: BoxDecoration(
-                      color: SamesoulColors.brandBlueBg,
-                      borderRadius: BorderRadius.circular(SamesoulRadius.pill),
-                    ),
-                    child: Row(
+            ),
+          ),
+        Align(
+          alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.86),
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 15, vertical: isUser ? 10.5 : 13),
+              decoration: BoxDecoration(
+                color: isUser ? userBg : SamesoulColors.solidSurface.withValues(alpha: 0.95),
+                borderRadius: BorderRadius.only(
+                  topLeft: Radius.circular(isUser ? 20 : 18),
+                  topRight: Radius.circular(isUser ? 20 : 18),
+                  bottomLeft: const Radius.circular(20),
+                  bottomRight: Radius.circular(isUser ? 6 : 20),
+                ),
+                border: isUser ? null : Border.all(color: Colors.white.withValues(alpha: 0.9)),
+                boxShadow: SamesoulShadow.card,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 1:1 复刻截图顶部的「✦ 主动推送」灰字星芒标识
+                  if (msg.isProactivePush) ...[
+                    const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        Icon(Icons.auto_awesome_outlined, size: 14, color: Color(0xFF9CA3AF)),
+                        SizedBox(width: 4),
                         Text(
-                          msg.actionLabel!,
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: SamesoulColors.brandBlue),
+                          '主动推送',
+                          style: TextStyle(fontSize: 12.5, color: Color(0xFF9CA3AF), fontWeight: FontWeight.w600),
                         ),
-                        const SizedBox(width: 3),
-                        const Icon(Icons.arrow_forward_rounded, size: 13, color: SamesoulColors.brandBlue),
                       ],
                     ),
+                    const SizedBox(height: 8),
+                  ] else if (msg.tag != null) ...[
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: isUser ? SamesoulBadge(msg.tag!) : SamesoulBadge.blue(msg.tag!),
+                        ),
+                        if (msg.agentTrace != null) ...[
+                          const SizedBox(width: 6),
+                          GestureDetector(
+                            onTap: () => showAgentTraceInspectorSheet(context, msg.agentTrace!),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: const Text(
+                                '查看链路 ›',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF0F6CF2)),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                  ],
+
+                  Text(
+                    msg.isProactivePush
+                        ? msg.text.replaceFirst('小周', state.userPreferredTitle)
+                        : msg.text,
+                    style: SamesoulText.body.copyWith(
+                      fontSize: 15,
+                      height: 1.52,
+                      color: isLightTextOnUser
+                          ? Colors.white
+                          : (isUser ? theme.userBubbleTextColor : const Color(0xFF111827)),
+                    ),
                   ),
-                ),
-              ],
-            ],
+
+                  // Output 要素 2：展示本轮真实执行的 Tool Call 芯片条
+                  if (msg.agentTrace != null && msg.agentTrace!.toolCalls.isNotEmpty) ...[
+                    const SizedBox(height: 9),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final tc in msg.agentTrace!.toolCalls)
+                          GestureDetector(
+                            onTap: () => showAgentTraceInspectorSheet(context, msg.agentTrace!),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEFF6FF),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: const Color(0xFFBFDBFE)),
+                              ),
+                              child: Text(
+                                '🔧 ${tc.toolName} · ${tc.resultSummary}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF1D4ED8)),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+
+                  if (msg.richWidgetType != null)
+                    DoubaoRichMessageAttachment(type: msg.richWidgetType!),
+
+                  // 1:1 复刻截图「👍 有用 | 👎 没用」主动推送闭环反馈按钮
+                  if (msg.isProactivePush) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        GestureDetector(
+                          onTap: () {
+                            state.setProactivePushFeedback(msg, true);
+                            showSamesoulToast(context, '已记录「有用」反馈 · 偏好记忆权重提升');
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: msg.feedbackState == 'useful' ? const Color(0xFFE8F1FF) : const Color(0xFFF3F4F6),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  msg.feedbackState == 'useful' ? Icons.thumb_up_alt_rounded : Icons.thumb_up_off_alt_rounded,
+                                  size: 16,
+                                  color: msg.feedbackState == 'useful' ? const Color(0xFF0F6CF2) : const Color(0xFF4B5563),
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  '有用',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: msg.feedbackState == 'useful' ? const Color(0xFF0F6CF2) : const Color(0xFF4B5563),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: () {
+                            state.setProactivePushFeedback(msg, false);
+                            showSamesoulToast(context, '已记录「没用」 · Dreaming 已写入防打扰观察规则');
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: msg.feedbackState == 'not_useful' ? const Color(0xFFFEE2E2) : const Color(0xFFF3F4F6),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.thumb_down_off_alt_rounded,
+                                  size: 16,
+                                  color: msg.feedbackState == 'not_useful' ? SamesoulColors.danger : const Color(0xFF1D6FE8),
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  '没用',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: msg.feedbackState == 'not_useful' ? SamesoulColors.danger : const Color(0xFF1D6FE8),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+
+                  if (msg.actionLabel != null && onActionTap != null) ...[
+                    const SizedBox(height: 9),
+                    GestureDetector(
+                      onTap: onActionTap,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
+                        decoration: BoxDecoration(
+                          color: SamesoulColors.brandBlueBg,
+                          borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              msg.actionLabel!,
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: SamesoulColors.brandBlue),
+                            ),
+                            const SizedBox(width: 3),
+                            const Icon(Icons.arrow_forward_rounded, size: 13, color: SamesoulColors.brandBlue),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
-      ),
+
+        // Output 要素 4：后续跟进建议芯片（点击直接触发下一轮 Agent 对话或打开链路透视）
+        if (!isUser && msg.agentTrace != null && msg.agentTrace!.followUpSuggestions.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 7, left: 2),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final sug in msg.agentTrace!.followUpSuggestions)
+                  GestureDetector(
+                    onTap: () {
+                      if (sug.contains('查看本轮 Agent')) {
+                        showAgentTraceInspectorSheet(context, msg.agentTrace!);
+                      } else {
+                        state.sendChatMessage(sug);
+                      }
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.88),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: const Color(0xFFDCE3EE)),
+                      ),
+                      child: Text(
+                        '$sug ›',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

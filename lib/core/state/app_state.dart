@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../agent/agent_runtime.dart';
 import '../theme/samesoul_theme.dart';
 
 class ChatMessage {
@@ -9,13 +10,23 @@ class ChatMessage {
     this.actionLabel,
     this.actionRoute,
     this.richWidgetType,
+    this.isProactivePush = false,
+    this.feedbackState,
+    this.timeSeparator,
+    this.agentTrace,
+    this.isPendingThinking = false,
   });
   final bool isUser;
-  final String text;
-  final String? tag;
-  final String? actionLabel;
-  final String? actionRoute;
-  final String? richWidgetType; // 'doubao_route_map' | 'cloud_pc_table' | 'cloud_pc_gold_doc' | 'cloud_pc_snake_game'
+  String text;
+  String? tag;
+  String? actionLabel;
+  String? actionRoute;
+  String? richWidgetType; // 'doubao_route_map' | 'cloud_pc_table' | 'cloud_pc_gold_doc' | 'cloud_pc_snake_game'
+  final bool isProactivePush; // true = 渲染截图同款「✦ 主动推送」+ 👍 有用 / 👎 没用 反馈胶囊
+  String? feedbackState; // 'useful' | 'not_useful' | null
+  final String? timeSeparator; // 如 '11:25' 居中灰字时间条
+  AgentTurnTrace? agentTrace; // 挂载本轮 Agent 五维输入 + Tool Call + 四维输出完整链路
+  bool isPendingThinking;
 }
 
 class ApprovalItem {
@@ -627,7 +638,14 @@ class SamesoulAppState extends ChangeNotifier {
   // Tab 4: 我的（Agent 身份 + 会员用量 + 亲密度 + 连接中心 + 能力中心[专家·技能·连接器] + 提醒规则 + 基础设置）
   String agentName = '小同';
   String userName = '小周';
+  String userPreferredTitle = '小周'; // 对话中可随时直接改称呼（如「以后叫我皇上」）并实时注入 Agent 偏好记忆
   String userEmail = 'xiaozhou@samesoulai.com';
+
+  // Agent 模型网关配置（支持真实接入豆包火山方舟 / DeepSeek / OpenAI / Gemini 兼容 Tool Calling 接口）
+  String llmProviderPreset = '豆包 · 火山方舟 (OpenAI兼容)';
+  String llmBaseUrl = 'https://ark.cn-beijing.volces.com/api/v3/chat/completions';
+  String llmModelName = 'doubao-1-5-pro-32k-250115';
+  String llmApiKey = '';
   String vipTier = 'Pro';
   String thinkingMode = 'balanced'; // 'fast' | 'balanced' | 'performance'
   double monthlyQuotaRemain = 0.68;
@@ -842,6 +860,7 @@ class SamesoulAppState extends ChangeNotifier {
     bodyHypothesisResult = null;
     intimacyScore = 820;
     thinkingMode = 'balanced';
+    userPreferredTitle = '小周';
 
     quickAlertMessages = [
       ChatMessage(
@@ -879,6 +898,13 @@ class SamesoulAppState extends ChangeNotifier {
             '• 黄河景区营业参考 08:00–18:00，17:30 停止入园；周末建议早点出发，避开出城拥堵。\n\n'
             '下面是两套路线的行程地图：',
         richWidgetType: 'doubao_route_map',
+      ),
+      // 1:1 复刻截图顶部的「✦ 主动推送」+ 👍 有用 / 👎 没用 闭环反馈卡片
+      ChatMessage(
+        isUser: false,
+        isProactivePush: true,
+        feedbackState: 'useful',
+        text: '小周，你之前想建的每日英语单词推送一直没建成；现在定时任务名额空出来了。要我现在按每天 07:07、5 个单词（含释义、音标、例句和记忆提示）帮你建好吗？',
       ),
     ];
 
@@ -2801,7 +2827,7 @@ class SamesoulAppState extends ChangeNotifier {
     librarySortMode = 'opened';
     showSystemMemoryFiles = false;
     allowCommunityDevices = false;
-    chatBubbleThemeIndex = 6;
+    chatBubbleThemeIndex = 1;
     avatarSizeOption = '大';
     avatarBgOption = '系统';
     appearanceBrightnessMode = '浅色';
@@ -3493,19 +3519,23 @@ class SamesoulAppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void sendChatMessage(String text) {
+  Future<void> sendChatMessage(String text) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
-    chatMessages.add(ChatMessage(isUser: true, text: trimmed));
-    if (trimmed.contains('忘掉') || trimmed.contains('别记') || trimmed.contains('删除')) {
-      chatMessages.add(
-        ChatMessage(
-          isUser: false,
-          tag: '已执行：档案即时遗忘',
-          text: '好的，已将相关条目从「记忆 → 我的档案」归档遗忘，后续对话与专家不再召回。',
-        ),
-      );
-    } else if (trimmed.toLowerCase().contains('skill') || trimmed.contains('技能')) {
+
+    final now = DateTime.now();
+    final timeStr = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+
+    chatMessages.add(
+      ChatMessage(
+        isUser: true,
+        text: trimmed,
+        timeSeparator: timeStr,
+      ),
+    );
+
+    // 若用户输入导入 skill 指令，同步将技能注册到能力工作台
+    if (trimmed.toLowerCase().contains('skill') || trimmed.contains('技能')) {
       skillsMarket.insert(
         0,
         SkillMarketItem(
@@ -3520,102 +3550,91 @@ class SamesoulAppState extends ChangeNotifier {
           authorized: true,
         ),
       );
-      chatMessages.add(
-        ChatMessage(
-          isUser: false,
-          tag: '技能已就绪 · 🔒 记忆范围锁已开启',
-          text: '已把「$trimmed」安装进技能库，可在「我的 → 能力中心」查看或调整范围。',
-          actionLabel: '打开能力中心',
-          actionRoute: 'me_cap',
-        ),
-      );
-    } else if (trimmed.contains('贪吃蛇') || trimmed.contains('小游戏')) {
-      chatMessages.add(
-        ChatMessage(
-          isUser: false,
-          tag: '💻 云电脑 (Linux · 2 vCPU) · 编码部署完成',
-          text: '已在你的 Linux 云电脑（4GB 内存）编写并启动了响应式网页版《贪吃蛇小游戏》，支持方向键与触屏操控，点击下方卡片即可直接开玩：',
-          richWidgetType: 'cloud_pc_snake_game',
-        ),
-      );
-    } else if (trimmed.contains('降噪耳机') || trimmed.contains('表格对比')) {
-      chatMessages.add(
-        ChatMessage(
-          isUser: false,
-          tag: '💻 云电脑 · 全网参数抓取与表格生成',
-          text: '已在云电脑汇总主流电商与声学实测数据，为你挑出 4 款千元档高口碑降噪耳机对比表：',
-          richWidgetType: 'cloud_pc_table',
-        ),
-      );
-    } else if (trimmed.contains('黄金') && (trimmed.contains('趋势') || trimmed.contains('调研') || trimmed.contains('文档'))) {
-      addUploadedDoc(
-        '黄金市场近一年趋势深度调研.md',
-        '由云电脑 (Linux) 自动抓取央行购金、实际利率与金价走势生成：\n1. 近一年国际金价累计中枢上移超 24%\n2. 全球央行连续增持与避险配置构成底部支撑\n3. 建议分批定投黄金 ETF，避免单次追高溢价饰品。',
-      );
-      chatMessages.add(
-        ChatMessage(
-          isUser: false,
-          tag: '💻 云电脑 · 深度调研文档已归档',
-          text: '已在云电脑拉取近一年国际与国内金价曲线、央行购金数据与宏观驱动因子，整理成完整文档并同步存入「记忆 → 资料库」：',
-          richWidgetType: 'cloud_pc_gold_doc',
-          actionLabel: '去资料库查看完整文档',
-          actionRoute: 'mem_docs',
-        ),
-      );
-    } else if (trimmed.contains('路线') || trimmed.contains('一日游') || trimmed.contains('行程地图') || trimmed.contains('绿博园') || trimmed.contains('伏羲山')) {
-      chatMessages.add(
-        ChatMessage(
-          isUser: false,
-          tag: '多方案路线规划 · 实时地图引擎',
-          text: '已结合实时路况与景区开放时间整理两套路线，点击地图顶部标签即可切换总览与各方案路线：\n\n下面是两套路线的行程地图：',
-          richWidgetType: 'doubao_route_map',
-        ),
-      );
-    } else if (trimmed.contains('盯') || trimmed.contains('机票') || trimmed.contains('监控') || trimmed.contains('票')) {
-      addSandboxWatchTask('自建微工具：$trimmed');
-      chatMessages.add(
-        ChatMessage(
-          isUser: false,
-          tag: '云端沙盒 · 后台运行中',
-          text: '已在「事务 → 任务与定时」为你生成监控任务：「$trimmed」，合上手机照常巡检。',
-          actionLabel: '查看任务与定时',
-          actionRoute: 'work_tasks',
-        ),
-      );
+    }
+
+    final placeholder = ChatMessage(
+      isUser: false,
+      tag: '🧠 正在组装五维上下文并推理...',
+      text: '正在读取偏好记忆、检索上下文资料并评估可用工具...',
+      isPendingThinking: true,
+    );
+    chatMessages.add(placeholder);
+    notifyListeners();
+
+    final result = await SamesoulAgentRuntime.executeTurn(
+      state: this,
+      userText: trimmed,
+      isSideChat: false,
+    );
+
+    placeholder
+      ..text = result.replyText
+      ..tag = result.tag
+      ..richWidgetType = result.richWidgetType
+      ..actionLabel = result.actionLabel
+      ..actionRoute = result.actionRoute
+      ..agentTrace = result.trace
+      ..isPendingThinking = false;
+
+    intimacyScore += 3;
+    notifyListeners();
+  }
+
+  Future<void> sendSideChatMessage(String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    sideChatMessages.add(ChatMessage(isUser: true, text: trimmed));
+    final placeholder = ChatMessage(
+      isUser: false,
+      tag: '无痕旁聊 · 正在推理...',
+      text: '正在处理（不写入长期记忆）...',
+      isPendingThinking: true,
+    );
+    sideChatMessages.add(placeholder);
+    notifyListeners();
+
+    final result = await SamesoulAgentRuntime.executeTurn(
+      state: this,
+      userText: trimmed,
+      isSideChat: true,
+    );
+
+    placeholder
+      ..text = result.replyText
+      ..tag = '无痕旁聊 · ${result.tag}'
+      ..richWidgetType = result.richWidgetType
+      ..agentTrace = result.trace
+      ..isPendingThinking = false;
+    notifyListeners();
+  }
+
+  void setProactivePushFeedback(ChatMessage msg, bool isUseful) {
+    msg.feedbackState = isUseful ? 'useful' : 'not_useful';
+    if (isUseful) {
+      intimacyScore += 5;
     } else {
-      promises.insert(
+      rules.insert(
         0,
-        PromiseItem(
-          id: 'pr_chat_${DateTime.now().millisecondsSinceEpoch}',
-          title: trimmed,
-          subtitle: '来自对话直接派活 · 已同步至事务跟进',
-          isMine: true,
-        ),
-      );
-      chatMessages.add(
-        ChatMessage(
-          isUser: false,
-          tag: '已同步至事务与档案',
-          text: '收到「$trimmed」！已记进「事务 → 待办与提醒」，涉及对外发送或修改日历时会先弹确认卡问你。',
-          actionLabel: '去事务查看',
-          actionRoute: 'work_today',
+        RuleItem(
+          title: '减少此类主动推送打扰（来自对话「没用」反馈）',
+          source: '你在主动推送气泡中点击了「👎 没用」，Dreaming 已记入观察规则',
+          category: 'observing',
         ),
       );
     }
     notifyListeners();
   }
 
-  void sendSideChatMessage(String text) {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) return;
-    sideChatMessages.add(ChatMessage(isUser: true, text: trimmed));
-    sideChatMessages.add(
-      ChatMessage(
-        isUser: false,
-        tag: '临时旁聊 · 不打乱主对话',
-        text: '好的，已在这条旁聊跟进「$trimmed」。结束后你点保存，我才会只把最终结论写回「我的档案」。',
-      ),
-    );
+  void updateLlmGatewayConfig({
+    required String preset,
+    required String baseUrl,
+    required String modelName,
+    required String apiKey,
+  }) {
+    llmProviderPreset = preset;
+    llmBaseUrl = baseUrl.trim();
+    llmModelName = modelName.trim();
+    llmApiKey = apiKey.trim();
     notifyListeners();
   }
 
@@ -4576,6 +4595,8 @@ class SamesoulAppState extends ChangeNotifier {
     dataExportPreparing = true;
     notifyListeners();
   }
+
+  bool get hasLiveLlmGateway => llmApiKey.trim().isNotEmpty;
 
   int importPortableMemorySnapshot(String rawText) {
     final clean = rawText.trim();

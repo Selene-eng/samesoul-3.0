@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
+import '../chat/agent_trace_and_gateway_screen.dart';
 import '../chat/doubao_rich_outputs.dart';
 import 'family_and_mall_screens.dart';
 import 'muse_settings_screens.dart';
@@ -396,6 +397,14 @@ class MeTab extends StatelessWidget {
           const SamesoulSectionLabel('外观 · 声音 · 记忆导入与系统设置'),
           SamesoulGroupedList(
             children: [
+              SamesoulRow(
+                leading: const Icon(Icons.hub_outlined, color: Color(0xFF0F6CF2)),
+                title: 'Agent 模型与输入输出引擎',
+                subtitle: '${state.hasLiveLlmGateway ? "已接入云端模型网关" : "本地真实闭环引擎"} · 专属称呼「${state.userPreferredTitle}」',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const AgentModelGatewayScreen()),
+                ),
+              ),
               SamesoulRow(
                 leading: const Icon(Icons.input_rounded, color: Color(0xFF2557D6)),
                 title: '把记忆导入${state.agentName}',
@@ -3413,6 +3422,12 @@ class _FullSettingsScreenState extends State<FullSettingsScreen> {
           // 2. 设备 / 连接应用 / 技能 / 连接聊天工具分组（对齐截图 125716 上半部分！）
           SamesoulGroupedList(
             children: [
+              SamesoulRow(
+                leading: const Icon(Icons.hub_outlined, color: Color(0xFF0F6CF2)),
+                title: 'Agent 模型与输入输出引擎',
+                subtitle: '五维输入 → Tool Calling → 四维输出 · ${state.hasLiveLlmGateway ? "已连接真实大模型" : "配置豆包/DeepSeek/OpenAI API Key"}',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AgentModelGatewayScreen())),
+              ),
               SamesoulRow(
                 title: '家庭空间与捎话授权',
                 subtitle: '逐项控制健康/近况对家人的可见性，管理 ${state.familyMembers.length} 位家人',

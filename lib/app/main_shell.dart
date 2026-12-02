@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/state/app_state.dart';
 import '../core/theme/samesoul_theme.dart';
+import '../features/chat/agent_trace_and_gateway_screen.dart';
 import '../features/chat/chat_screens.dart';
 import '../features/chat/doubao_rich_outputs.dart';
 import '../features/chat/muse_feed_and_drawer.dart';
@@ -122,6 +123,17 @@ class _MainShellState extends State<MainShell> {
                     state.addUploadedDoc('新上传参考资料.md', '通过底部快捷入口上传的个人参考资料，已挂载记忆范围锁。');
                     state.setMemorySubTab(0);
                     showSamesoulToast(context, '文档已存入记忆文件夹与资料库 · 亲密度 +2');
+                  },
+                ),
+                SamesoulRow(
+                  leading: const Icon(Icons.hub_outlined, color: Color(0xFF0F6CF2)),
+                  title: 'Agent 模型与输入输出链路配置',
+                  subtitle: '${state.hasLiveLlmGateway ? "已接入云端模型网关" : "五维输入 · Tool Calling · 四维输出"}（专属称呼：${state.userPreferredTitle}）',
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const AgentModelGatewayScreen()),
+                    );
                   },
                 ),
               ],
