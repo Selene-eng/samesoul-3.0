@@ -197,7 +197,6 @@ class SamesoulMuseDrawer extends StatelessWidget {
                     icon: Icons.newspaper_outlined,
                     activeIcon: Icons.newspaper_rounded,
                     label: '动态',
-                    badge: 'Muse',
                     selected: false,
                     onTap: () {
                       Navigator.pop(context);
@@ -417,7 +416,6 @@ class _DrawerNavItem extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.badge,
   });
 
   final IconData icon;
@@ -425,7 +423,6 @@ class _DrawerNavItem extends StatelessWidget {
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  final String? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -454,7 +451,6 @@ class _DrawerNavItem extends StatelessWidget {
                   ),
                 ),
               ),
-              if (badge != null) SamesoulBadge.blue(badge!),
             ],
           ),
         ),

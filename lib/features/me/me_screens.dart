@@ -340,7 +340,7 @@ class MeTab extends StatelessWidget {
               SamesoulRow(
                 leading: const Icon(Icons.hub_outlined, color: Color(0xFF9333EA)),
                 title: '专家 · 技能 · 连接器',
-                subtitle: '对齐 WorkBuddy 生态：${state.experts.length} 位专家与专家团 · 我的专家自建上架 · Skills',
+                subtitle: '内置 ${state.experts.length} 位专家与专家团 · 我的专家自建上架 · Skills',
                 onTap: () {
                   state.setCapabilityHubTab(0);
                   Navigator.of(context).push(
