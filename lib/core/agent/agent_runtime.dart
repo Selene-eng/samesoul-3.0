@@ -503,17 +503,27 @@ ${injectedTools.map((e) => '- $e').join('\n')}
         );
 
       case 'plan_multi_route_map':
+        final dest = (args['destination'] ?? '').toString();
+        final regionKey = (dest.contains('上海') || dest.contains('朱家角') || dest.contains('崇明'))
+            ? 'shanghai'
+            : (dest.contains('杭州') || dest.contains('莫干山') || dest.contains('西溪') || dest.contains('西湖'))
+                ? 'hangzhou'
+                : (dest.contains('北京') || dest.contains('怀柔') || dest.contains('慕田峪') || dest.contains('古北'))
+                    ? 'beijing'
+                    : (dest.contains('成都') || dest.contains('都江堰') || dest.contains('青城山'))
+                        ? 'chengdu'
+                        : 'zhengzhou';
         return (
           log: AgentToolCallLog(
             toolName: 'plan_multi_route_map',
             argumentsJson: argsJson,
-            resultSummary: '已生成总览 + 方案一/方案二双路线矢量地图与景区营业核验',
-            scopeLock: '🔒 出行与地图引擎',
+            resultSummary: '已生成总览+双路线矢量地图，并挂载当地好评榜景点与「团」折扣门票卡片 ($regionKey)',
+            scopeLock: '🔒 出行地图与本地生活团购引擎',
           ),
-          richWidgetType: 'doubao_route_map',
+          richWidgetType: 'doubao_route_map:$regionKey',
           actionLabel: null,
           actionRoute: null,
-          taskResultSummary: '多方案交互式行程地图已渲染',
+          taskResultSummary: '多方案交互式行程地图 + 景区好评榜团购卡片已渲染',
         );
 
       case 'run_cloud_pc_task':
@@ -933,23 +943,34 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       replyText = '$title，云电脑已拉取近 4 个季度金价中枢与央行购金数据，生成趋势图并将《黄金市场近一年趋势深度调研.md》归档至你的资料库：';
       suggestions = ['帮我设定 3–6 个月储蓄定投目标', '打开资料库查看全文'];
     }
-    // 7) 路线规划与多方案行程地图（地图引擎 Tool Call）
-    else if (instruction.contains('路线') ||
-        instruction.contains('一日游') ||
-        instruction.contains('行程') ||
-        instruction.contains('地图') ||
-        instruction.contains('伏羲山') ||
-        instruction.contains('绿博园')) {
+    // 7) 路线规划、多地区周边推荐与景点好评榜团购卡（地图引擎 + 本地生活 Tool Call）
+    else if (cleanInput.contains('路线') ||
+        cleanInput.contains('一日游') ||
+        cleanInput.contains('行程') ||
+        cleanInput.contains('地图') ||
+        cleanInput.contains('伏羲山') ||
+        cleanInput.contains('绿博园') ||
+        cleanInput.contains('朱家角') ||
+        cleanInput.contains('莫干山') ||
+        cleanInput.contains('慕田峪') ||
+        cleanInput.contains('都江堰') ||
+        cleanInput.contains('青城山') ||
+        (cleanInput.contains('地区') && cleanInput.contains('推荐'))) {
       final exec = _executeToolOnState(
         state: state,
         toolName: 'plan_multi_route_map',
-        args: {'destination': instruction},
+        args: {'destination': cleanInput},
       );
       executedLogs.add(exec.log);
       richType = exec.richWidgetType;
       taskSummary = exec.taskResultSummary;
-      replyText = '$title，已结合你的出行偏好与景区营业时间生成两套路线，点击下方地图顶部标签可切换「总览 / 方案一 / 方案二」：\n\n下面是两套路线的行程地图：';
-      suggestions = ['把方案一加入本周末日程', '核对一下同行家人的饮食忌口'];
+      replyText = '$title，已为你生成**多方案行程地图 + 当地好评榜景点与「团」优惠门票卡片**（支持郑州周边、上海周边、杭州莫干山、北京怀柔、成都青城山一键切换对比）：';
+      suggestions = [
+        '规划上海周边朱家角+崇明一日游路线',
+        '规划杭州西溪湿地+莫干山一日游路线',
+        '规划北京怀柔慕田峪+古北水镇路线',
+        '规划成都都江堰+青城山一日游路线',
+      ];
     }
     // 8) 涉及家人吃饭 / 客户发消息 / 订餐厅 -> 自动召回人物忌口并走 Sentinel 门禁 Tool Call
     else if (instruction.contains('妈') ||
