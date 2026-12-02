@@ -1,0 +1,59 @@
+from fastapi.testclient import TestClient
+from app.main import app
+
+
+def test_health_and_bootstrap():
+    with TestClient(app) as client:
+        r = client.get("/health")
+        assert r.status_code == 200
+        assert r.json()["status"] == "healthy"
+
+        boot = client.get("/v1/bootstrap")
+        assert boot.status_code == 200
+        data = boot.json()
+        assert data["profile"]["agent_name"] == "小同"
+        assert len(data["for_you_feed"]) >= 3
+        assert len(data["generated_media"]) >= 2
+
+
+def test_langgraph_5_input_4_output_and_multi_turn_flows():
+    with TestClient(app) as client:
+        # 1. 多轮修改专属称呼
+        r1 = client.post("/v1/chat/turn", json={"session_id": "test_s1", "user_text": "帮我修改设定："})
+        assert r1.status_code == 200
+        assert "直接写新称呼即可" in r1.json()["reply_text"]
+
+        r2 = client.post("/v1/chat/turn", json={"session_id": "test_s1", "user_text": "皇上"})
+        assert r2.status_code == 200
+        d2 = r2.json()
+        assert d2["updated_preferred_title"] == "皇上"
+        assert any(tc["tool_name"] == "update_memory_preference" for tc in d2["trace"]["tool_calls"])
+
+        # 2. 多轮生图并自动归档至「影音内容」
+        r3 = client.post("/v1/chat/turn", json={"session_id": "test_s2", "user_text": "生成个图片"})
+        assert r3.status_code == 200
+        assert "好嘞，画啥？" in r3.json()["reply_text"]
+
+        r4 = client.post("/v1/chat/turn", json={"session_id": "test_s2", "user_text": "可爱风的"})
+        assert r4.status_code == 200
+        d4 = r4.json()
+        assert d4["user_reaction_emoji"] == "👍"
+        assert d4["generated_media"] is not None
+        assert d4["generated_media"]["is_video"] is False
+        assert d4["generated_media"]["art_preset"] == "cute_trio"
+
+        # 3. 对外打电话进入 Sentinel 人工门禁并放行
+        r5 = client.post("/v1/chat/turn", json={"session_id": "test_s3", "user_text": "帮我打个电话订周六晚餐厅"})
+        assert r5.status_code == 200
+        d5 = r5.json()
+        assert "new_approval" in d5["state_deltas"]
+        ap_id = d5["state_deltas"]["new_approval"]["id"]
+
+        res_ap = client.post(f"/v1/approvals/{ap_id}/resolve", json={"approved": True})
+        assert res_ap.status_code == 200
+        assert res_ap.json()["resolved"] is True
+
+        # 4. 多地区行程地图与团购卡
+        r6 = client.post("/v1/chat/turn", json={"session_id": "test_s4", "user_text": "规划上海周边一日游路线"})
+        assert r6.status_code == 200
+        assert r6.json()["rich_widget_type"] == "doubao_route_map:shanghai"

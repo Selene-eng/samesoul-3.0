@@ -1,0 +1,14 @@
+# Python
+server/.venv/
+server/__pycache__/
+server/**/__pycache__/
+server/*.db
+server/.env
+server/.pytest_cache/
+
+# Flutter
+client/build/
+client/.dart_tool/
+client/.idea/
+*.iml
+.DS_Store

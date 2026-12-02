@@ -1,0 +1,44 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: samesoul3-postgres
+    environment:
+      POSTGRES_USER: samesoul
+      POSTGRES_PASSWORD: samesoul_dev_password
+      POSTGRES_DB: samesoul3
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U samesoul -d samesoul3"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: samesoul3-redis
+    ports:
+      - "6379:6379"
+
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: samesoul3-api
+    env_file:
+      - ./server/.env.example
+    environment:
+      DATABASE_URL: postgresql+psycopg://samesoul:samesoul_dev_password@postgres:5432/samesoul3
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+volumes:
+  pgdata:
