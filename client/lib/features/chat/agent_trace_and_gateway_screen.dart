@@ -374,6 +374,18 @@ class _AgentModelGatewayScreenState extends ConsumerState<AgentModelGatewayScree
                         showSamesoulToast(context, '已刷新会话 thread_id=main 的 Checkpoint 历史');
                       },
                     ),
+                    const SizedBox(width: 8),
+                    SamesoulButton(
+                      label: '最近链路',
+                      onTap: () {
+                        final traced = state.chatMessages.reversed.where((m) => m.agentTrace != null);
+                        if (traced.isEmpty) {
+                          showSamesoulToast(context, '先在聊天页发一条消息即可生成链路快照');
+                          return;
+                        }
+                        showAgentTraceInspectorSheet(context, traced.first.agentTrace!);
+                      },
+                    ),
                   ],
                 ),
                 if (gw.checkpointHistory.isNotEmpty) ...[

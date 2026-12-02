@@ -7,7 +7,6 @@ import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
 import '../me/me_screens.dart';
 import '../work/work_screens.dart';
-import 'agent_trace_and_gateway_screen.dart';
 import 'briefing_edit_screen.dart';
 import 'doubao_for_you_feed.dart';
 import 'doubao_rich_outputs.dart';
@@ -860,7 +859,7 @@ class ChatBubbleItem extends StatelessWidget {
                       const SizedBox(height: 6),
                     ],
 
-                    // 1:1 复刻截图顶部的「✦ 主动推送」灰字星芒标识
+                    // 1:1 复刻截图顶部的「✦ 主动推送」灰字星芒标识（普通助手回复不挂任何工程标签或查看链路按钮）
                   if (msg.isProactivePush) ...[
                     const Row(
                       mainAxisSize: MainAxisSize.min,
@@ -874,33 +873,9 @@ class ChatBubbleItem extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 8),
-                  ] else if (msg.tag != null) ...[
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: isUser ? SamesoulBadge(msg.tag!) : SamesoulBadge.blue(msg.tag!),
-                        ),
-                        if (msg.agentTrace != null) ...[
-                          const SizedBox(width: 6),
-                          GestureDetector(
-                            onTap: () => showAgentTraceInspectorSheet(context, msg.agentTrace!),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF1F5F9),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: const Text(
-                                '查看链路 ›',
-                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF0F6CF2)),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 7),
+                  ] else if (isUser && msg.tag != null) ...[
+                    SamesoulBadge(msg.tag!),
+                    const SizedBox(height: 6),
                   ],
 
                   Text(

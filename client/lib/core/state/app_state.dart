@@ -3414,8 +3414,7 @@ class SamesoulAppState extends ChangeNotifier {
 
     final placeholder = ChatMessage(
       isUser: false,
-      tag: '🧠 正在组装五维上下文并推理...',
-      text: '正在读取偏好记忆、检索上下文资料并评估可用工具...',
+      text: '思考中...',
       isPendingThinking: true,
     );
     chatMessages.add(placeholder);
@@ -3431,12 +3430,6 @@ class SamesoulAppState extends ChangeNotifier {
       state: this,
       userText: effectiveInstruction,
       isSideChat: false,
-      onStage: (stageLabel) {
-        if (stageLabel.isNotEmpty) {
-          placeholder.tag = '⚡ $stageLabel';
-          notifyListeners();
-        }
-      },
       onTokenDelta: (delta) {
         streamedBuffer += delta;
         placeholder
@@ -3478,7 +3471,7 @@ class SamesoulAppState extends ChangeNotifier {
     } else {
       placeholder
         ..text = result.replyText
-        ..tag = result.tag
+        ..tag = null
         ..richWidgetType = result.richWidgetType
         ..actionLabel = result.actionLabel
         ..actionRoute = result.actionRoute
