@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 import json
 import re
 from typing import Any, TypedDict
@@ -5,6 +6,7 @@ import httpx
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from app.agent.checkpointer import get_checkpointer
 from app.agent.tools import build_openai_tool_schemas, execute_tool_with_scope_lock
 from app.core.config import settings
 from app.models.entities import ChatMessageRecord, UserProfile
@@ -19,7 +21,7 @@ from app.services.memory_rag import load_active_preference_memory, retrieve_scop
 
 
 class AgentGraphState(TypedDict, total=False):
-    # 运行上下文
+    # 全程使用纯 JSON/MsgPack 可序列化结构，确保 PostgresSaver / SqliteSaver 100% 持久化落库
     session_id: str
     user_text: str
     is_side_chat: bool
@@ -48,28 +50,26 @@ class AgentGraphState(TypedDict, total=False):
     user_reaction_emoji: str | None
     suggestions: list[str]
 
-    # 4 维输出产物
-    tool_logs: list[ToolCallLogSchema]
+    # 4 维输出产物（字典形态，支持 Checkpoint 无损恢复）
+    tool_logs_raw: list[dict[str, Any]]
     rich_widget_type: str | None
     action_label: str | None
     action_route: str | None
     task_result_summary: str | None
-    generated_media: GeneratedMediaSchema | None
+    generated_media_raw: dict[str, Any] | None
     updated_preferred_title: str | None
     state_deltas: dict[str, Any]
-    final_response: ChatTurnResponse
+    final_response_raw: dict[str, Any]
 
 
-def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnResponse:
-    """
-    构建并执行真实 LangGraph StateGraph：
-    START -> assemble_5_inputs -> agent_reason -> (execute_tools) -> synthesize_4_outputs -> END
-    """
-    profile = db.get(UserProfile, "default_user")
-    if profile is None:
-        profile = UserProfile(id="default_user")
-        db.add(profile)
-        db.commit()
+def _chunk_text_for_sse(text: str, chunk_size: int = 4) -> list[str]:
+    if not text:
+        return []
+    return [text[i : i + chunk_size] for i in range(0, len(text), chunk_size)]
+
+
+def _build_compiled_graph(db: Session, profile: UserProfile):
+    saver, ckpt_backend_name = get_checkpointer()
 
     def assemble_5_inputs(state: AgentGraphState) -> AgentGraphState:
         recent_rows = list(
@@ -125,6 +125,8 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
         payload_preview = json.dumps(
             {
                 "model": state["llm_model"],
+                "thread_id": state["session_id"],
+                "checkpointer": ckpt_backend_name,
                 "messages": openai_messages,
                 "tools": openai_tools,
                 "tool_choice": "auto",
@@ -141,6 +143,16 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
             "openai_messages": openai_messages,
             "openai_tools": openai_tools,
             "payload_preview": payload_preview,
+            "tool_logs_raw": [],
+            "rich_widget_type": None,
+            "action_label": None,
+            "action_route": None,
+            "task_result_summary": None,
+            "generated_media_raw": None,
+            "updated_preferred_title": None,
+            "follow_up_bubble": None,
+            "user_reaction_emoji": None,
+            "state_deltas": {},
         }
 
     def agent_reason(state: AgentGraphState) -> AgentGraphState:
@@ -155,7 +167,6 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
             "",
         )
 
-        # 优先支持真实云端大模型 Tool Calling（若配置了 API Key）
         api_key = (state.get("llm_api_key") or "").strip()
         if api_key:
             try:
@@ -193,9 +204,8 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
                         "suggestions": ["查看本轮 Agent 五维链路"],
                     }
             except Exception:
-                pass  # 网络失败平滑降级至 LangGraph 端侧推理规划器
+                pass
 
-        # LangGraph 生产端侧规划器（零配置开箱即用，完整支持多轮生图/生视频/改称呼/云电脑/地图/门禁）
         is_side = state["is_side_chat"]
         asked_setting = "如果是要改称呼，直接写新称呼即可" in last_assistant
         asked_img = "好嘞，画啥？" in last_assistant
@@ -203,7 +213,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
 
         if clean in {"生成个图片", "生成图片", "生成一张图片", "画张图", "帮我画张图", "画个图"}:
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [],
                 "draft_reply": f"好嘞，画啥？还是{profile.last_media_style_hint}，还是换个主题，给我一句话就行",
                 "suggestions": ["可爱风的", "大女主古装风"],
@@ -211,7 +221,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
 
         if clean in {"生成个视频", "生成视频", "拍个视频", "做个视频", "生成一段视频"}:
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [],
                 "draft_reply": f"好呀，拍啥主题？给我一句话就行，还是上次那种{profile.last_media_style_hint}，或者描述个画面，我直接给你生成",
                 "suggestions": ["大女主", "复古贝雷帽街头慢镜头"],
@@ -220,7 +230,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
         if asked_vid or (any(k in clean for k in ("视频", "短片")) and any(v in clean for v in ("生成", "拍", "做", "换"))):
             label = re.sub(r"(帮我|生成个|生成一段|生成|视频|短片|的)", "", clean).strip() or "大女主"
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [{"name": "generate_video", "args": {"prompt": clean}}],
                 "draft_reply": f"{label[:8]}来了，气场拉满 👑",
                 "follow_up_bubble": "能看到吗？看不到我再重发",
@@ -231,7 +241,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
         if asked_img or (any(k in clean for k in ("图片", "插画", "画一", "画只", "配色")) and any(v in clean for v in ("生成", "画", "换", "调整"))):
             label = re.sub(r"(帮我|生成一张|生成个|生成|图片|插画|的)", "", clean).strip() or "可爱风"
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [{"name": "generate_image", "args": {"prompt": clean}}],
                 "draft_reply": f"{label[:8]}来啦 🐰",
                 "follow_up_bubble": "喜欢不？想换个小动物或者别的画面也可以",
@@ -241,7 +251,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
 
         if not is_side and clean in {"帮我修改设定", "帮我修改设定：", "帮我修改设定:", "修改设定"}:
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [],
                 "draft_reply": "可以修改。请告诉我具体要改哪一项，比如称呼、回复语气、偏好或长期目标；如果是要改称呼，直接写新称呼即可。",
                 "suggestions": ["皇上", "以后叫我老板"],
@@ -251,7 +261,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
         if not is_side and (title_match or (asked_setting and len(clean) <= 8 and "?" not in clean and "？" not in clean)):
             new_title = (title_match.group(1) if title_match else clean).strip()
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [
                     {"name": "update_memory_preference", "args": {"action": "set_title", "value": new_title}}
                 ],
@@ -261,7 +271,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
 
         if "邀请文案" in clean or ("邀请好友" in (state.get("quoted_title") or "")):
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [],
                 "draft_reply": (
                     f"微信好友私聊版\n"
@@ -275,7 +285,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
 
         if any(k in clean for k in ("英语", "单词", "07:07")):
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [
                     {
                         "name": "create_scheduled_task",
@@ -288,7 +298,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
 
         if any(k in clean for k in ("贪吃蛇", "小游戏")):
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [{"name": "run_cloud_pc_task", "args": {"task_kind": "snake_web_game", "topic": clean}}],
                 "draft_reply": f"{title}，已调度 Linux 云电脑编译并启动网页版《贪吃蛇小游戏》，点下方卡片即可直接开玩：",
                 "suggestions": [],
@@ -296,7 +306,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
 
         if any(k in clean for k in ("降噪耳机", "表格对比")):
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [{"name": "run_cloud_pc_task", "args": {"task_kind": "comparison_table", "topic": clean}}],
                 "draft_reply": f"{title}，云电脑已整理好 4 款千元档降噪耳机对比表：",
                 "suggestions": [],
@@ -304,7 +314,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
 
         if any(k in clean for k in ("云电脑", "调研成文档")) or ("黄金" in clean and any(k in clean for k in ("趋势", "调研", "文档"))):
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [{"name": "run_cloud_pc_task", "args": {"task_kind": "gold_research_doc", "topic": clean}}],
                 "draft_reply": f"{title}，已交由 Linux 云电脑完成后台深度调研，并将文档归档至你的资料库：",
                 "suggestions": [],
@@ -312,7 +322,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
 
         if any(k in clean for k in ("路线", "一日游", "行程", "地图", "伏羲山", "绿博园", "朱家角", "莫干山", "慕田峪", "都江堰", "青城山")):
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [{"name": "plan_multi_route_map", "args": {"destination": clean}}],
                 "draft_reply": f"{title}，已为你生成多方案行程地图与当地好评榜景点团购卡片：",
                 "suggestions": [],
@@ -321,7 +331,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
         if any(k in clean for k in ("旅行攻略", "想玩什么", "看展", "市集")):
             is_travel = "旅行" in clean
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [
                     {
                         "name": "update_for_you_feed",
@@ -345,7 +355,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
                 else f"【AI 语音外呼 / 预订预审】代 {title} 确认：{clean}（长辈同行特别备注免辣少油）。"
             )
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [
                     {"name": "create_sentinel_approval", "args": {"title": f"待确认动作：{clean}", "draft": draft_text}}
                 ],
@@ -355,10 +365,11 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
 
         if "输入输出" in lower or ("agent" in lower and ("输入" in lower or "模型" in lower)):
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [],
                 "draft_reply": (
-                    f"{title}，当前后端由 FastAPI + LangGraph 驱动，每轮严格执行「五维输入 → Tool Calling / Sentinel 门禁 → 四维输出」：\n"
+                    f"{title}，当前后端由 FastAPI + LangGraph 持久化状态图驱动（Checkpointer: {ckpt_backend_name}），"
+                    f"每轮按 thread_id 落库断点并通过 SSE 逐字流式返回：\n"
                     f"1. 用户指令 + 2. 最近 {len(state['history_preview'])} 轮历史 + 3. {len(state['injected_tools'])} 项范围锁工具 + "
                     f"4. {len(state['recalled_context'])} 条 SQL 过滤上下文 + 5. 偏好记忆（当前称呼「{title}」）。"
                 ),
@@ -367,7 +378,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
 
         if "拆解" in clean and ("步骤" in clean or "计划" in clean):
             return {
-                "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+                "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
                 "planned_tool_calls": [],
                 "draft_reply": (
                     f"{title}，帮你拆成 3 个可直接落地的步骤：\n"
@@ -379,7 +390,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
             }
 
         return {
-            "engine_mode": "LangGraph StateGraph (FastAPI 生产引擎)",
+            "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
             "planned_tool_calls": [] if is_side else [{"name": "add_promise_ledger", "args": {"title": clean}}],
             "draft_reply": (
                 f"{title}，收到「{clean}」（无痕旁聊模式，未写入长期记忆）。"
@@ -390,12 +401,12 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
         }
 
     def execute_tools_node(state: AgentGraphState) -> AgentGraphState:
-        logs: list[ToolCallLogSchema] = []
+        logs_raw: list[dict[str, Any]] = []
         rich_type = None
         act_label = None
         act_route = None
         task_summary = None
-        gen_media = None
+        gen_media_raw = None
         updated_title = None
         deltas: dict[str, Any] = {}
 
@@ -407,31 +418,41 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
                 args=tc.get("args", {}),
                 is_side_chat=state["is_side_chat"],
             )
-            logs.append(res["log"])
+            log_obj: ToolCallLogSchema = res["log"]
+            logs_raw.append(log_obj.model_dump())
             rich_type = rich_type or res.get("rich_widget_type")
             act_label = act_label or res.get("action_label")
             act_route = act_route or res.get("action_route")
             task_summary = task_summary or res.get("task_result_summary")
-            gen_media = gen_media or res.get("generated_media")
+            if res.get("generated_media") is not None and gen_media_raw is None:
+                gm: GeneratedMediaSchema = res["generated_media"]
+                gen_media_raw = gm.model_dump()
             updated_title = updated_title or res.get("updated_preferred_title")
             if res.get("state_delta"):
                 deltas.update(res["state_delta"])
 
         return {
-            "tool_logs": logs,
+            "tool_logs_raw": logs_raw,
             "rich_widget_type": rich_type,
             "action_label": act_label,
             "action_route": act_route,
             "task_result_summary": task_summary,
-            "generated_media": gen_media,
+            "generated_media_raw": gen_media_raw,
             "updated_preferred_title": updated_title,
             "state_deltas": deltas,
         }
 
     def synthesize_4_outputs(state: AgentGraphState) -> AgentGraphState:
-        logs = state.get("tool_logs", [])
+        logs_raw = state.get("tool_logs_raw", [])
+        logs = [ToolCallLogSchema.model_validate(x) for x in logs_raw]
+        gen_media = (
+            GeneratedMediaSchema.model_validate(state["generated_media_raw"])
+            if state.get("generated_media_raw")
+            else None
+        )
         trace = AgentTurnTraceSchema(
             engine_mode=state.get("engine_mode", "LangGraph StateGraph"),
+            checkpointer_backend=ckpt_backend_name,
             user_instruction=state["user_text"],
             history_turn_count=len(state.get("history_preview", [])),
             history_preview=state.get("history_preview", []),
@@ -451,14 +472,13 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
             rich_widget_type=state.get("rich_widget_type"),
             action_label=state.get("action_label"),
             action_route=state.get("action_route"),
-            generated_media=state.get("generated_media"),
+            generated_media=gen_media,
             follow_up_bubble_text=state.get("follow_up_bubble"),
             user_reaction_emoji=state.get("user_reaction_emoji"),
             updated_preferred_title=state.get("updated_preferred_title"),
             state_deltas=state.get("state_deltas", {}),
         )
 
-        # 持久化本轮对话（用户消息 + 助手消息）至数据库
         db.add(
             ChatMessageRecord(
                 session_id=state["session_id"],
@@ -482,7 +502,7 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
         )
         profile.intimacy_score += 3
         db.commit()
-        return {"final_response": resp}
+        return {"final_response_raw": resp.model_dump()}
 
     def route_after_reason(state: AgentGraphState) -> str:
         return "execute_tools" if state.get("planned_tool_calls") else "synthesize_4_outputs"
@@ -499,18 +519,95 @@ def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnRe
     builder.add_edge("execute_tools", "synthesize_4_outputs")
     builder.add_edge("synthesize_4_outputs", END)
 
-    compiled = builder.compile()
-    final_state = compiled.invoke(
-        {
-            "session_id": req.session_id,
-            "user_text": req.user_text,
-            "is_side_chat": req.is_side_chat,
-            "quoted_title": req.quoted_title,
-            "quoted_emoji": req.quoted_emoji,
-            "quoted_context": req.quoted_context,
-            "llm_base_url": req.llm_base_url or settings.llm_base_url,
-            "llm_model": req.llm_model or settings.llm_model,
-            "llm_api_key": req.llm_api_key if req.llm_api_key is not None else settings.llm_api_key,
-        }
-    )
-    return final_state["final_response"]
+    compiled = builder.compile(checkpointer=saver)
+    return compiled, ckpt_backend_name
+
+
+def _make_initial_state(req: ChatTurnRequest) -> AgentGraphState:
+    return {
+        "session_id": req.session_id,
+        "user_text": req.user_text,
+        "is_side_chat": req.is_side_chat,
+        "quoted_title": req.quoted_title,
+        "quoted_emoji": req.quoted_emoji,
+        "quoted_context": req.quoted_context,
+        "llm_base_url": req.llm_base_url or settings.llm_base_url,
+        "llm_model": req.llm_model or settings.llm_model,
+        "llm_api_key": req.llm_api_key if req.llm_api_key is not None else settings.llm_api_key,
+    }
+
+
+def run_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> ChatTurnResponse:
+    """同步调用 LangGraph 并自动落库持久化 Checkpoint。"""
+    profile = db.get(UserProfile, "default_user")
+    if profile is None:
+        profile = UserProfile(id="default_user")
+        db.add(profile)
+        db.commit()
+
+    compiled, ckpt_backend_name = _build_compiled_graph(db, profile)
+    cfg = {"configurable": {"thread_id": req.session_id}}
+    final_state = compiled.invoke(_make_initial_state(req), config=cfg)
+
+    snapshot = compiled.get_state(cfg)
+    ckpt_id = snapshot.config.get("configurable", {}).get("checkpoint_id")
+
+    resp = ChatTurnResponse.model_validate(final_state["final_response_raw"])
+    resp.trace.checkpoint_id = ckpt_id
+    resp.trace.checkpointer_backend = ckpt_backend_name
+    return resp
+
+
+def stream_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> Iterator[str]:
+    """
+    真实 SSE (Server-Sent Events) 逐字流式生成器：
+    按 LangGraph 节点实时推送 `stage` -> `tool` -> `token`（逐字吐字）-> `done`（含持久化 checkpoint_id）。
+    """
+    profile = db.get(UserProfile, "default_user")
+    if profile is None:
+        profile = UserProfile(id="default_user")
+        db.add(profile)
+        db.commit()
+
+    compiled, ckpt_backend_name = _build_compiled_graph(db, profile)
+    cfg = {"configurable": {"thread_id": req.session_id}}
+
+    final_resp_dict: dict[str, Any] | None = None
+
+    for update in compiled.stream(_make_initial_state(req), config=cfg, stream_mode="updates"):
+        for node_name, node_payload in update.items():
+            if node_name == "assemble_5_inputs":
+                yield "event: stage\ndata: " + json.dumps(
+                    {
+                        "node": "assemble_5_inputs",
+                        "label": f"已组装 5 维输入（召回 {len(node_payload.get('recalled_context', []))} 项上下文）",
+                    },
+                    ensure_ascii=False,
+                ) + "\n\n"
+            elif node_name == "agent_reason":
+                planned = node_payload.get("planned_tool_calls", [])
+                yield "event: stage\ndata: " + json.dumps(
+                    {
+                        "node": "agent_reason",
+                        "label": f"已完成推理规划（拟执行 {len(planned)} 项工具）",
+                    },
+                    ensure_ascii=False,
+                ) + "\n\n"
+            elif node_name == "execute_tools":
+                for log_item in node_payload.get("tool_logs_raw", []):
+                    yield "event: tool\ndata: " + json.dumps(log_item, ensure_ascii=False) + "\n\n"
+            elif node_name == "synthesize_4_outputs":
+                final_resp_dict = node_payload.get("final_response_raw")
+                if final_resp_dict:
+                    reply_text = str(final_resp_dict.get("reply_text", ""))
+                    for piece in _chunk_text_for_sse(reply_text, chunk_size=4):
+                        yield "event: token\ndata: " + json.dumps({"delta": piece}, ensure_ascii=False) + "\n\n"
+
+    snapshot = compiled.get_state(cfg)
+    ckpt_id = snapshot.config.get("configurable", {}).get("checkpoint_id")
+
+    if final_resp_dict is not None:
+        resp = ChatTurnResponse.model_validate(final_resp_dict)
+        resp.trace.checkpoint_id = ckpt_id
+        resp.trace.checkpointer_backend = ckpt_backend_name
+        yield "event: done\ndata: " + resp.model_dump_json() + "\n\n"

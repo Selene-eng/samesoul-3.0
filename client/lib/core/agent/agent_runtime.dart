@@ -34,9 +34,13 @@ class AgentTurnTrace {
     required this.taskResultSummary,
     required this.followUpSuggestions,
     required this.assembledPayloadPreview,
+    this.checkpointId,
+    this.checkpointerBackend,
   });
 
   final String engineMode;
+  final String? checkpointId; // LangGraph 持久化状态图 Checkpoint ID
+  final String? checkpointerBackend; // PostgresSaver / SqliteSaver
   final String userInstruction; // 输入 1：用户指令
   final int historyTurnCount; // 输入 2：历史对话轮数
   final List<String> historyPreview;
@@ -81,19 +85,31 @@ class SamesoulAgentRuntime {
     required SamesoulAppState state,
     required String userText,
     bool isSideChat = false,
+    void Function(String stageLabel)? onStage,
+    void Function(String delta)? onTokenDelta,
   }) async {
     final instruction = userText.trim();
 
-    // ---------------- 0. 生产模式优先调用 Python FastAPI + LangGraph 后端 ----------------
+    // ---------------- 0. 生产模式优先调用 Python FastAPI + LangGraph 后端（支持 SSE 逐字流式 + Checkpoint 持久化） ----------------
     if (state.backendEnabled && state.backendBaseUrl.trim().isNotEmpty) {
       try {
-        final remote = await SamesoulApiClient.executeRemoteTurn(
-          state: state,
-          userText: instruction,
-          isSideChat: isSideChat,
-        );
+        final remote = state.sseStreamingEnabled
+            ? await SamesoulApiClient.streamRemoteTurn(
+                state: state,
+                userText: instruction,
+                isSideChat: isSideChat,
+                onStage: onStage,
+                onTokenDelta: onTokenDelta,
+              )
+            : await SamesoulApiClient.executeRemoteTurn(
+                state: state,
+                userText: instruction,
+                isSideChat: isSideChat,
+              );
         state.backendConnected = true;
-        state.backendStatusLabel = '已连接 FastAPI + LangGraph (${state.backendBaseUrl})';
+        state.lastCheckpointId = remote.trace.checkpointId;
+        state.checkpointerBackend = remote.trace.checkpointerBackend;
+        state.backendStatusLabel = '已连接 FastAPI + LangGraph (${state.sseStreamingEnabled ? "SSE流式" : "REST"})';
         return remote;
       } catch (_) {
         state.backendConnected = false;

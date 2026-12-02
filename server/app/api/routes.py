@@ -1,8 +1,10 @@
 import time
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from app.agent.graph import run_samesoul_langgraph_turn
+from app.agent.checkpointer import get_checkpointer, list_thread_checkpoints
+from app.agent.graph import run_samesoul_langgraph_turn, stream_samesoul_langgraph_turn
 from app.core.database import get_db
 from app.models.entities import (
     ApprovalRecord,
@@ -121,8 +123,35 @@ def bootstrap_state(db: Session = Depends(get_db)) -> dict:
 
 @router.post("/chat/turn", response_model=ChatTurnResponse)
 def chat_turn(req: ChatTurnRequest, db: Session = Depends(get_db)) -> ChatTurnResponse:
-    """主对话与无痕旁聊统一入口：执行 LangGraph 五维输入 -> Tool Calling -> 四维输出。"""
+    """主对话与无痕旁聊统一入口：执行 LangGraph 五维输入 -> Tool Calling -> 四维输出并持久化 Checkpoint。"""
     return run_samesoul_langgraph_turn(db=db, req=req)
+
+
+@router.post("/chat/stream")
+def chat_stream(req: ChatTurnRequest, db: Session = Depends(get_db)) -> StreamingResponse:
+    """SSE 逐字流式输出入口：实时推送 stage / tool / token / done 事件与持久化 checkpoint_id。"""
+    return StreamingResponse(
+        stream_samesoul_langgraph_turn(db=db, req=req),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.get("/checkpoints/{session_id}")
+def get_session_checkpoints(session_id: str, limit: int = 10) -> dict:
+    """查看指定会话 thread_id 已持久化落库的 LangGraph Checkpoint 历史（支持断点回溯与审计）。"""
+    _, backend_name = get_checkpointer()
+    items = list_thread_checkpoints(thread_id=session_id, limit=limit)
+    return {
+        "thread_id": session_id,
+        "checkpointer_backend": backend_name,
+        "count": len(items),
+        "checkpoints": items,
+    }
 
 
 @router.post("/approvals/{approval_id}/resolve")

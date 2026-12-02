@@ -57,3 +57,46 @@ def test_langgraph_5_input_4_output_and_multi_turn_flows():
         r6 = client.post("/v1/chat/turn", json={"session_id": "test_s4", "user_text": "规划上海周边一日游路线"})
         assert r6.status_code == 200
         assert r6.json()["rich_widget_type"] == "doubao_route_map:shanghai"
+        assert r6.json()["trace"]["checkpoint_id"] is not None
+
+
+def test_sse_token_streaming_and_checkpoint_persistence():
+    import json
+
+    session_id = "test_sse_ckpt_thread"
+    with TestClient(app) as client:
+        with client.stream(
+            "POST",
+            "/v1/chat/stream",
+            json={"session_id": session_id, "user_text": "按每天 07:07 帮我建好英语单词推送"},
+        ) as resp:
+            assert resp.status_code == 200
+            assert "text/event-stream" in resp.headers["content-type"]
+            raw_body = "".join(resp.iter_text())
+
+        events: list[tuple[str, dict]] = []
+        for block in raw_body.strip().split("\n\n"):
+            lines = block.strip().splitlines()
+            if len(lines) >= 2 and lines[0].startswith("event:") and lines[1].startswith("data:"):
+                ev_type = lines[0].split(":", 1)[1].strip()
+                ev_data = json.loads(lines[1].split(":", 1)[1].strip())
+                events.append((ev_type, ev_data))
+
+        event_types = [e[0] for e in events]
+        assert "stage" in event_types
+        assert "tool" in event_types
+        assert "token" in event_types
+        assert event_types[-1] == "done"
+
+        assembled_tokens = "".join(e[1]["delta"] for e in events if e[0] == "token")
+        done_payload = events[-1][1]
+        assert assembled_tokens == done_payload["reply_text"]
+        assert done_payload["trace"]["checkpoint_id"] is not None
+
+        # 验证 LangGraph Checkpointer 真实落库并可回溯历史步骤
+        ckpt_resp = client.get(f"/v1/checkpoints/{session_id}")
+        assert ckpt_resp.status_code == 200
+        ckpt_data = ckpt_resp.json()
+        assert ckpt_data["count"] >= 1
+        assert ckpt_data["checkpoints"][0]["checkpoint_id"] == done_payload["trace"]["checkpoint_id"]
+

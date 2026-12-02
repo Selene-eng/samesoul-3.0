@@ -11,6 +11,8 @@ class ToolCallLogSchema(BaseModel):
 
 class AgentTurnTraceSchema(BaseModel):
     engine_mode: str
+    checkpoint_id: str | None = None
+    checkpointer_backend: str | None = None
     user_instruction: str
     history_turn_count: int
     history_preview: list[str]

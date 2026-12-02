@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/providers/samesoul_providers.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
@@ -13,14 +15,14 @@ import 'media_generation_widgets.dart';
 import 'muse_feed_and_drawer.dart';
 
 /// Tab 0：聊天主页（对齐豆包顶部居中悬浮形象胶囊 + 多方案交互式行程地图输出 + 回到底部 `↓` + 云电脑/Muse动态/点子/旁聊）
-class ChatHomeTab extends StatefulWidget {
+class ChatHomeTab extends ConsumerStatefulWidget {
   const ChatHomeTab({super.key});
 
   @override
-  State<ChatHomeTab> createState() => _ChatHomeTabState();
+  ConsumerState<ChatHomeTab> createState() => _ChatHomeTabState();
 }
 
-class _ChatHomeTabState extends State<ChatHomeTab> {
+class _ChatHomeTabState extends ConsumerState<ChatHomeTab> {
   final ScrollController _scrollCtrl = ScrollController();
 
   @override
@@ -69,8 +71,12 @@ class _ChatHomeTabState extends State<ChatHomeTab> {
 
   @override
   Widget build(BuildContext context) {
+    final chatSlice = ref.watch(chatSessionProvider);
     final state = SamesoulScope.of(context);
     final theme = state.homeTheme;
+    if (chatSlice.isStreamingTurn) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    }
 
     return SafeArea(
       bottom: false,

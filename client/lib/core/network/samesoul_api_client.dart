@@ -8,8 +8,11 @@ import '../state/app_state.dart';
 import 'http_get_stub.dart'
     if (dart.library.js_interop) 'http_get_web.dart'
     if (dart.library.io) 'http_get_io.dart';
+import 'sse_post_stub.dart'
+    if (dart.library.js_interop) 'sse_post_web.dart'
+    if (dart.library.io) 'sse_post_io.dart';
 
-/// Samesoul 3.0 生产 REST API 客户端（对接 Python FastAPI + LangGraph 后端）
+/// Samesoul 3.0 生产 REST + SSE 流式 API 客户端（对接 Python FastAPI + LangGraph 后端）
 class SamesoulApiClient {
   const SamesoulApiClient._();
 
@@ -23,15 +26,20 @@ class SamesoulApiClient {
     return jsonDecode(raw) as Map<String, dynamic>;
   }
 
-  static Future<AgentTurnResult> executeRemoteTurn({
+  static Future<Map<String, dynamic>> fetchCheckpoints(String baseUrl, String sessionId) async {
+    final raw = await getJsonCrossPlatform(url: SamesoulApiConfig.checkpoints(baseUrl, sessionId));
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  static Map<String, dynamic> _buildTurnPayload({
     required SamesoulAppState state,
     required String userText,
     required bool isSideChat,
     String? quotedTitle,
     String? quotedEmoji,
     String? quotedContext,
-  }) async {
-    final payload = <String, dynamic>{
+  }) {
+    return <String, dynamic>{
       'session_id': isSideChat ? 'side' : 'main',
       'user_text': userText,
       'is_side_chat': isSideChat,
@@ -44,13 +52,13 @@ class SamesoulApiClient {
         'llm_api_key': state.llmApiKey.trim(),
       },
     };
+  }
 
-    final raw = await postJsonCrossPlatform(
-      url: SamesoulApiConfig.chatTurn(state.backendBaseUrl),
-      headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode(payload),
-    );
-    final data = jsonDecode(raw) as Map<String, dynamic>;
+  static AgentTurnResult _parseDonePayload(
+    SamesoulAppState state,
+    Map<String, dynamic> data,
+    String fallbackInstruction,
+  ) {
     final traceMap = data['trace'] as Map<String, dynamic>;
     final rawLogs = (traceMap['tool_calls'] as List<dynamic>? ?? const []);
 
@@ -80,7 +88,6 @@ class SamesoulApiClient {
       state.generatedMediaItems.insert(0, genMedia);
     }
 
-    // 同步服务端 LangGraph 执行产生的状态增量回客户端内存态
     final deltas = data['state_deltas'] as Map<String, dynamic>? ?? const {};
     final updatedTitle = data['updated_preferred_title']?.toString();
     if (updatedTitle != null && updatedTitle.isNotEmpty) {
@@ -129,7 +136,9 @@ class SamesoulApiClient {
 
     final trace = AgentTurnTrace(
       engineMode: (traceMap['engine_mode'] ?? 'FastAPI + LangGraph').toString(),
-      userInstruction: (traceMap['user_instruction'] ?? userText).toString(),
+      checkpointId: traceMap['checkpoint_id']?.toString(),
+      checkpointerBackend: traceMap['checkpointer_backend']?.toString(),
+      userInstruction: (traceMap['user_instruction'] ?? fallbackInstruction).toString(),
       historyTurnCount: (traceMap['history_turn_count'] as num?)?.toInt() ?? 0,
       historyPreview: (traceMap['history_preview'] as List<dynamic>? ?? const []).map((e) => e.toString()).toList(),
       injectedTools: (traceMap['injected_tools'] as List<dynamic>? ?? const []).map((e) => e.toString()).toList(),
@@ -152,6 +161,79 @@ class SamesoulApiClient {
       followUpBubbleText: data['follow_up_bubble_text']?.toString(),
       userReactionEmoji: data['user_reaction_emoji']?.toString(),
     );
+  }
+
+  /// SSE 逐字流式调用 `POST /v1/chat/stream`，实时回调阶段状态与每个 token 片段
+  static Future<AgentTurnResult> streamRemoteTurn({
+    required SamesoulAppState state,
+    required String userText,
+    required bool isSideChat,
+    String? quotedTitle,
+    String? quotedEmoji,
+    String? quotedContext,
+    void Function(String stageLabel)? onStage,
+    void Function(String delta)? onTokenDelta,
+  }) async {
+    final payload = _buildTurnPayload(
+      state: state,
+      userText: userText,
+      isSideChat: isSideChat,
+      quotedTitle: quotedTitle,
+      quotedEmoji: quotedEmoji,
+      quotedContext: quotedContext,
+    );
+
+    Map<String, dynamic>? doneJson;
+    await for (final frame in postSseStreamCrossPlatform(
+      url: SamesoulApiConfig.chatStream(state.backendBaseUrl),
+      headers: const {'Content-Type': 'application/json', 'Accept': 'text/event-stream'},
+      body: jsonEncode(payload),
+    )) {
+      if (frame.event == 'stage') {
+        final obj = jsonDecode(frame.data) as Map<String, dynamic>;
+        onStage?.call((obj['label'] ?? '').toString());
+      } else if (frame.event == 'tool') {
+        final obj = jsonDecode(frame.data) as Map<String, dynamic>;
+        onStage?.call('🔧 ${obj['tool_name']} · ${obj['result_summary']}');
+      } else if (frame.event == 'token') {
+        final obj = jsonDecode(frame.data) as Map<String, dynamic>;
+        final delta = (obj['delta'] ?? '').toString();
+        if (delta.isNotEmpty) onTokenDelta?.call(delta);
+      } else if (frame.event == 'done') {
+        doneJson = jsonDecode(frame.data) as Map<String, dynamic>;
+      }
+    }
+
+    if (doneJson == null) {
+      throw Exception('SSE 流结束但未收到 done 帧');
+    }
+    return _parseDonePayload(state, doneJson, userText);
+  }
+
+  static Future<AgentTurnResult> executeRemoteTurn({
+    required SamesoulAppState state,
+    required String userText,
+    required bool isSideChat,
+    String? quotedTitle,
+    String? quotedEmoji,
+    String? quotedContext,
+  }) async {
+    final payload = _buildTurnPayload(
+      state: state,
+      userText: userText,
+      isSideChat: isSideChat,
+      quotedTitle: quotedTitle,
+      quotedEmoji: quotedEmoji,
+      quotedContext: quotedContext,
+    );
+
+    final raw = await postJsonCrossPlatform(
+      url: SamesoulApiConfig.chatTurn(state.backendBaseUrl),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode(payload),
+    );
+    final data = jsonDecode(raw) as Map<String, dynamic>;
+    return _parseDonePayload(state, data, userText);
   }
 
   static Future<void> syncApprovalResolution({
