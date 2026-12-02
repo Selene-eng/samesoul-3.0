@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/state/app_state.dart';
 import '../core/theme/samesoul_theme.dart';
 import '../features/chat/chat_screens.dart';
+import '../features/chat/doubao_rich_outputs.dart';
 import '../features/chat/muse_feed_and_drawer.dart';
 import '../features/me/me_screens.dart';
 import '../features/memory/memory_screens.dart';
@@ -70,6 +71,17 @@ class _MainShellState extends State<MainShell> {
             const SizedBox(height: 14),
             SamesoulGroupedList(
               children: [
+                SamesoulRow(
+                  leading: const Icon(Icons.desktop_windows_rounded, color: Color(0xFF1D6FE8)),
+                  title: '调用 @云电脑（Linux 24h 在线）',
+                  subtitle: '做降噪耳机对比表、深度调研文档、写网页小游戏',
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const CloudComputerDetailScreen()),
+                    );
+                  },
+                ),
                 SamesoulRow(
                   leading: const Icon(Icons.chat_rounded, color: Color(0xFF16A34A)),
                   title: '模拟微信服务号「转发即记」',

@@ -64,93 +64,48 @@ class _ChatHomeTabState extends State<ChatHomeTab> {
       bottom: false,
       child: Column(
         children: [
-          // 顶部导航栏：左 `=` 抽屉 + 居中豆包/Muse 悬浮形象胶囊 + 右侧动态/点子/旁聊
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 14, 4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                MuseCircleMenuButton(
-                  onTap: () => state.shellScaffoldKey.currentState?.openDrawer(),
-                ),
-                const Spacer(),
-                const MuseFloatingAvatarBadge(),
-                const Spacer(),
-                _TopActionPill(
-                  label: '📰 动态',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const MuseFeedScreen()),
-                  ),
-                ),
-                const SizedBox(width: 5),
-                _TopActionPill(
-                  label: '💡 点子',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const MuseIdeasFullScreen()),
-                  ),
-                ),
-                const SizedBox(width: 5),
-                _TopActionPill(
-                  label: '旁聊',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const SideChatScreen()),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // 移动端高频入口 + 豆包「@云电脑」与「多方案行程地图」一键体验条
+          // 顶部导航栏：左 `=` 抽屉 + 正居中悬浮「小同」形象胶囊 + 右侧「旁聊」（无多余演示胶囊条遮挡）
           SizedBox(
-            height: 36,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+            height: 76,
+            child: Stack(
+              alignment: Alignment.center,
               children: [
-                _EntryQuickChip(
-                  label: '💻 @云电脑',
-                  highlight: true,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const CloudComputerDetailScreen()),
+                Positioned(
+                  left: 16,
+                  top: 10,
+                  child: MuseCircleMenuButton(
+                    onTap: () => state.shellScaffoldKey.currentState?.openDrawer(),
                   ),
                 ),
-                const SizedBox(width: 8),
-                _EntryQuickChip(
-                  label: '🗺️ 行程地图',
-                  onTap: () {
-                    state.sendChatMessage('帮我生成周末两套周边一日游路线行程地图');
-                    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
-                  },
+                const Positioned(
+                  top: 4,
+                  child: MuseFloatingAvatarBadge(),
                 ),
-                const SizedBox(width: 8),
-                _EntryQuickChip(
-                  label: '🐍 云电脑贪吃蛇',
-                  onTap: () {
-                    state.sendChatMessage('@云电脑 帮我做个贪吃蛇小游戏，打开网页就能玩');
-                    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
-                  },
-                ),
-                const SizedBox(width: 8),
-                _EntryQuickChip(
-                  label: '💬 微信转发即记',
-                  onTap: () {
-                    state.simulateMobileEntry('wechat_forward');
-                    showSamesoulToast(context, '模拟微信合并转发：已提取承诺并拟好草稿');
-                    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
-                  },
-                ),
-                const SizedBox(width: 8),
-                _EntryQuickChip(
-                  label: '🖼 截屏提待办',
-                  onTap: () {
-                    state.simulateMobileEntry('screenshot_todo');
-                    showSamesoulToast(context, '模拟轻敲背面截屏：已核对妈妈忌口生成门禁单');
-                  },
+                Positioned(
+                  right: 14,
+                  top: 13,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _TopActionPill(
+                        label: '动态',
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const MuseFeedScreen()),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      _TopActionPill(
+                        label: '旁聊',
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const SideChatScreen()),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 4),
 
           Expanded(
             child: Stack(
@@ -866,7 +821,7 @@ class _EntryQuickChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: highlight ? SamesoulColors.solidSurface : Colors.white.withValues(alpha: 0.66),
+          color: highlight ? SamesoulColors.solidSurface : Colors.white.withValues(alpha: 0.72),
           borderRadius: BorderRadius.circular(SamesoulRadius.pill),
           border: Border.all(color: Colors.white),
         ),
