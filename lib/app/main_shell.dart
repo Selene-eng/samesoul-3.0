@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/state/app_state.dart';
 import '../core/theme/samesoul_theme.dart';
 import '../features/chat/chat_screens.dart';
+import '../features/chat/muse_feed_and_drawer.dart';
 import '../features/me/me_screens.dart';
 import '../features/memory/memory_screens.dart';
 import '../features/work/work_screens.dart';
@@ -337,6 +338,7 @@ class _MainShellState extends State<MainShell> {
       decoration: BoxDecoration(gradient: state.homeTheme.canvasGradient),
       child: Scaffold(
         key: state.shellScaffoldKey,
+        drawer: const SamesoulMuseDrawer(),
         backgroundColor: Colors.transparent,
         body: showDesktopSideRails
             ? Row(

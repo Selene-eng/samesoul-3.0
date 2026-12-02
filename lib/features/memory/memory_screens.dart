@@ -1349,6 +1349,11 @@ class _KnowledgeDocsSubView extends StatelessWidget {
       if (q.isEmpty) return true;
       return d.title.toLowerCase().contains(q) || d.content.toLowerCase().contains(q) || d.subtitle.toLowerCase().contains(q);
     }).toList();
+    if (state.librarySortMode == 'name') {
+      filtered.sort((a, b) => a.title.compareTo(b.title));
+    } else if (state.librarySortMode == 'modified') {
+      filtered.sort((a, b) => b.subtitle.compareTo(a.subtitle));
+    }
     final aiDocs = filtered.where((d) => d.isAiGenerated).toList();
     final myDocs = filtered.where((d) => !d.isAiGenerated).toList();
 
@@ -1384,20 +1389,177 @@ class _KnowledgeDocsSubView extends StatelessWidget {
               primary: true,
               onTap: onUploadDoc,
             ),
+            const SizedBox(width: 6),
+            // 1:1 复刻 Muse 截图 #11：资源库右上角 `•••` 视图切换、排序与系统文件菜单
+            PopupMenuButton<String>(
+              tooltip: '资源库视图与排序',
+              offset: const Offset(0, 42),
+              color: Colors.white,
+              surfaceTintColor: Colors.white,
+              elevation: 10,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              onSelected: (v) {
+                switch (v) {
+                  case 'grid':
+                    state.setLibraryViewConfig(gridMode: true);
+                  case 'list':
+                    state.setLibraryViewConfig(gridMode: false);
+                  case 'modified':
+                    state.setLibraryViewConfig(sortMode: 'modified');
+                  case 'opened':
+                    state.setLibraryViewConfig(sortMode: 'opened');
+                  case 'name':
+                    state.setLibraryViewConfig(sortMode: 'name');
+                  case 'sys_files':
+                    state.setLibraryViewConfig(toggleSystemFiles: !state.showSystemMemoryFiles);
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'grid',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.grid_view_rounded, size: 19),
+                      const SizedBox(width: 10),
+                      const Expanded(child: Text('以网格显示')),
+                      if (state.libraryGridMode) const Icon(Icons.check_rounded, size: 18),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'list',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.format_list_bulleted_rounded, size: 19),
+                      const SizedBox(width: 10),
+                      const Expanded(child: Text('显示为列表')),
+                      if (!state.libraryGridMode) const Icon(Icons.check_rounded, size: 18),
+                    ],
+                  ),
+                ),
+                const PopupMenuDivider(),
+                PopupMenuItem(
+                  value: 'modified',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.edit_outlined, size: 19),
+                      const SizedBox(width: 10),
+                      const Expanded(child: Text('按最近修改排序')),
+                      if (state.librarySortMode == 'modified') const Icon(Icons.check_rounded, size: 18),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'opened',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.schedule_rounded, size: 19),
+                      const SizedBox(width: 10),
+                      const Expanded(child: Text('按上次打开时间排序')),
+                      if (state.librarySortMode == 'opened') const Icon(Icons.check_rounded, size: 18),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'name',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.sort_by_alpha_rounded, size: 19),
+                      const SizedBox(width: 10),
+                      const Expanded(child: Text('按名称排序')),
+                      if (state.librarySortMode == 'name') const Icon(Icons.check_rounded, size: 18),
+                    ],
+                  ),
+                ),
+                const PopupMenuDivider(),
+                PopupMenuItem(
+                  value: 'sys_files',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.folder_outlined, size: 19),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(state.showSystemMemoryFiles ? '隐藏系统文件' : '系统文件')),
+                      if (state.showSystemMemoryFiles) const Icon(Icons.check_rounded, size: 18),
+                    ],
+                  ),
+                ),
+              ],
+              child: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: SamesoulColors.solidSurface,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: SamesoulColors.line),
+                ),
+                child: const Icon(Icons.more_horiz_rounded, size: 20, color: SamesoulColors.ink),
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 14),
+        if (state.showSystemMemoryFiles) ...[
+          const SamesoulSectionLabel('系统底层记忆文件（System Files）'),
+          SamesoulGroupedList(
+            children: [
+              SamesoulRow(
+                leading: _MdFileBadge(),
+                title: 'MEMORY.md',
+                subtitle: 'MD · 核心常驻记忆索引（每日凌晨 03:00 自动归并）',
+                onTap: () => showSamesoulToast(context, '系统记忆文件：已挂载端侧加密保护'),
+              ),
+              SamesoulRow(
+                leading: _MdFileBadge(),
+                title: 'USER.md',
+                subtitle: 'MD · 用户基础坐标、语言时区与边界偏好',
+                onTap: () => showSamesoulToast(context, 'USER.md 与《我对你的了解》实时同源'),
+              ),
+              SamesoulRow(
+                leading: _MdFileBadge(),
+                title: 'RULES.md',
+                subtitle: 'MD · Sentinel 门禁策略与 Dreaming 自进化规则集',
+                onTap: () => showSamesoulToast(context, '共 ${state.rules.length} 条生效与观察规则'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+        ],
         const SamesoulSectionLabel('AI 为你产出的（点击可跳回原对话）'),
         if (aiDocs.isEmpty)
           const Padding(
             padding: EdgeInsets.only(bottom: 12),
             child: Text('暂无匹配 AI 产出文档', style: SamesoulText.rowSubtitle),
           )
+        else if (state.libraryGridMode)
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final d in aiDocs)
+                SizedBox(
+                  width: 170,
+                  child: SamesoulCard(
+                    onTap: () => _openDocReader(context, d),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const _MdFileBadge(),
+                        const SizedBox(height: 8),
+                        Text(d.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: SamesoulText.rowTitle),
+                        const SizedBox(height: 4),
+                        Text(d.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: SamesoulText.rowSubtitle),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          )
         else
           SamesoulGroupedList(
             children: [
               for (final d in aiDocs)
                 SamesoulRow(
+                  leading: const _MdFileBadge(),
                   title: d.title,
                   subtitle: d.subtitle,
                   trailing: const SamesoulBadge.blue('AI 产出'),
@@ -1409,11 +1571,36 @@ class _KnowledgeDocsSubView extends StatelessWidget {
         const SamesoulSectionLabel('我上传的资料（原 2.0 知识库平滑合并）'),
         if (myDocs.isEmpty)
           const Text('暂无匹配上传资料', style: SamesoulText.rowSubtitle)
+        else if (state.libraryGridMode)
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final d in myDocs)
+                SizedBox(
+                  width: 170,
+                  child: SamesoulCard(
+                    onTap: () => _openDocReader(context, d),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const _MdFileBadge(),
+                        const SizedBox(height: 8),
+                        Text(d.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: SamesoulText.rowTitle),
+                        const SizedBox(height: 4),
+                        Text(d.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: SamesoulText.rowSubtitle),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          )
         else
           SamesoulGroupedList(
             children: [
               for (final d in myDocs)
                 SamesoulRow(
+                  leading: const _MdFileBadge(),
                   title: d.title,
                   subtitle: d.subtitle,
                   trailing: const SamesoulBadge('上传'),
@@ -1422,6 +1609,27 @@ class _KnowledgeDocsSubView extends StatelessWidget {
             ],
           ),
       ],
+    );
+  }
+}
+
+class _MdFileBadge extends StatelessWidget {
+  const _MdFileBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 34,
+      height: 38,
+      decoration: BoxDecoration(
+        color: const Color(0xFFE5E7EB),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      alignment: Alignment.center,
+      child: const Text(
+        'MD',
+        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: Color(0xFF4B5563)),
+      ),
     );
   }
 }

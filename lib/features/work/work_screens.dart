@@ -88,48 +88,58 @@ class WorkTab extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 顶部标题栏：任务 + 右上角圆形「+」（对齐截图 #01–#24）
+          // 顶部标题栏：任务/目标 + 右上角操作按钮（在「目标」模式下展示 Muse `•••` 视图与排序弹出菜单）
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('任务', style: SamesoulText.heroTitle),
-                GestureDetector(
-                  onTap: () => _openCustomTaskSheet(context, state),
-                  child: Container(
-                    width: 38,
-                    height: 38,
-                    decoration: const BoxDecoration(
-                      color: SamesoulColors.solidSurface,
-                      shape: BoxShape.circle,
-                      boxShadow: SamesoulShadow.card,
+                Text(state.taskViewMode == 2 ? '目标' : '任务', style: SamesoulText.heroTitle),
+                Row(
+                  children: [
+                    if (state.taskViewMode == 2) ...[
+                      _MuseGoalsOverflowMenuButton(state: state),
+                      const SizedBox(width: 8),
+                    ],
+                    GestureDetector(
+                      onTap: () => _openCustomTaskSheet(context, state),
+                      child: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: const BoxDecoration(
+                          color: SamesoulColors.solidSurface,
+                          shape: BoxShape.circle,
+                          boxShadow: SamesoulShadow.card,
+                        ),
+                        child: const Icon(Icons.add_rounded, size: 22, color: SamesoulColors.ink),
+                      ),
                     ),
-                    child: const Icon(Icons.add_rounded, size: 22, color: SamesoulColors.ink),
-                  ),
+                  ],
                 ),
               ],
             ),
           ),
 
-          // 双态大胶囊：☰ 任务 | 🕒 定时（1:1 对齐 /Applications/888888888 截图 124806 / 124830）
+          // 三态大胶囊：☰ 任务 | 🕒 定时 | ✓ 目标（融合 Today 任务库 + Muse 目标追踪与 7 类创建）
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18),
             child: SamesoulSubTabs(
-              labels: const ['☰ 任务', '🕒 定时'],
-              selectedIndex: state.taskViewMode,
+              labels: const ['☰ 任务', '🕒 定时', '✓ 目标'],
+              selectedIndex: state.taskViewMode.clamp(0, 2),
               onSelected: state.setTaskViewMode,
             ),
           ),
           const SizedBox(height: 12),
 
           Expanded(
-            child: state.taskViewMode == 0
-                ? _TaskTemplateMarketplaceView(state: state)
-                : _ScheduledAndSandboxView(
-                    state: state,
-                    onAddCustom: () => _openCustomTaskSheet(context, state),
-                  ),
+            child: switch (state.taskViewMode) {
+              0 => _TaskTemplateMarketplaceView(state: state),
+              1 => _ScheduledAndSandboxView(
+                  state: state,
+                  onAddCustom: () => _openCustomTaskSheet(context, state),
+                ),
+              _ => _MuseGoalsView(state: state),
+            },
           ),
         ],
       ),
@@ -623,6 +633,408 @@ class SpaceDetailScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 1:1 复刻 Muse 截图 #26：右上角 `•••` 目标视图与排序弹出菜单
+class _MuseGoalsOverflowMenuButton extends StatelessWidget {
+  const _MuseGoalsOverflowMenuButton({required this.state});
+  final SamesoulAppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      tooltip: '目标视图与排序',
+      offset: const Offset(0, 44),
+      color: Colors.white,
+      surfaceTintColor: Colors.white,
+      elevation: 10,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      onSelected: (val) {
+        switch (val) {
+          case 'show_sub':
+            state.setGoalViewOptions(showSubtitles: true);
+          case 'hide_sub':
+            state.setGoalViewOptions(showSubtitles: false);
+          case 'prio_track':
+            state.setGoalViewOptions(priority: '追踪', completedOnly: false);
+          case 'prio_goal':
+            state.setGoalViewOptions(priority: '目标', completedOnly: false);
+          case 'auto_sort':
+            state.setGoalViewOptions(autoSort: true);
+            showSamesoulToast(context, '已按进行中优先级自动排序');
+          case 'completed_only':
+            state.setGoalViewOptions(completedOnly: !state.showCompletedGoalsOnly);
+        }
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: 'show_sub',
+          child: Row(
+            children: [
+              SizedBox(
+                width: 22,
+                child: state.goalShowSubtitles ? const Icon(Icons.check_rounded, size: 18) : null,
+              ),
+              const Text('显示辅助字幕'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'hide_sub',
+          child: Row(
+            children: [
+              SizedBox(
+                width: 22,
+                child: !state.goalShowSubtitles ? const Icon(Icons.check_rounded, size: 18) : null,
+              ),
+              const Text('隐藏副标题'),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(),
+        const PopupMenuItem(
+          enabled: false,
+          height: 28,
+          child: Text('优先显示', style: TextStyle(fontSize: 12, color: Color(0xFF6E6E73))),
+        ),
+        PopupMenuItem(
+          value: 'prio_track',
+          child: Row(
+            children: [
+              SizedBox(
+                width: 22,
+                child: state.goalPriorityMode == '追踪' ? const Icon(Icons.check_rounded, size: 18) : null,
+              ),
+              const Text('追踪'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'prio_goal',
+          child: Row(
+            children: [
+              SizedBox(
+                width: 22,
+                child: state.goalPriorityMode == '目标' ? const Icon(Icons.check_rounded, size: 18) : null,
+              ),
+              const Text('目标'),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(),
+        const PopupMenuItem(
+          value: 'auto_sort',
+          child: Padding(
+            padding: EdgeInsets.only(left: 22),
+            child: Text('自动排序'),
+          ),
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: 'completed_only',
+          child: Row(
+            children: [
+              const Icon(Icons.track_changes_rounded, size: 18, color: Color(0xFF111111)),
+              const SizedBox(width: 8),
+              Text(state.showCompletedGoalsOnly ? '返回全部目标' : '已完成目标'),
+            ],
+          ),
+        ),
+      ],
+      child: Container(
+        width: 38,
+        height: 38,
+        decoration: const BoxDecoration(
+          color: SamesoulColors.solidSurface,
+          shape: BoxShape.circle,
+          boxShadow: SamesoulShadow.card,
+        ),
+        child: const Icon(Icons.more_horiz_rounded, size: 21, color: SamesoulColors.ink),
+      ),
+    );
+  }
+}
+
+/// 1:1 复刻 Muse 截图 #8–#10 & #25–#26：《目标》（`● 追踪` 清单 + `::: 显示更多` + 7 大分类 `创建目标` 引导抽屉）
+class _MuseGoalsView extends StatelessWidget {
+  const _MuseGoalsView({required this.state});
+  final SamesoulAppState state;
+
+  static const List<(IconData icon, String label)> _goalCategories = [
+    (Icons.favorite_border_rounded, '健康'),
+    (Icons.people_outline_rounded, '人际关系'),
+    (Icons.attach_money_rounded, '金融'),
+    (Icons.apartment_rounded, '事业'),
+    (Icons.palette_outlined, '兴趣'),
+    (Icons.laptop_mac_rounded, '效率'),
+    (Icons.adjust_rounded, '其他'),
+  ];
+
+  void _openCreateCategoryGoalSheet(BuildContext context, String category) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(22, 14, 22, 30),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 44,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFC7C7CC),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              '创建$category目标',
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF111111)),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              '首先，我们将在聊天中一起完善目标。我会问几个问题，准确了解你的目标。',
+              style: TextStyle(fontSize: 16, color: Color(0xFF1F2937), height: 1.45),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              '目标设置后，我会在这里追踪你的进度。',
+              style: TextStyle(fontSize: 16, color: Color(0xFF1F2937), height: 1.45),
+            ),
+            const SizedBox(height: 22),
+            GestureDetector(
+              onTap: () {
+                state.createGoalFromCategory(category);
+                Navigator.pop(ctx);
+                state.setTab(0);
+                state.sendChatMessage('我想创建一个「$category」方向的个人目标，请先问我几个关键问题一起拆解计划');
+                showSamesoulToast(context, '已加入「目标 · 追踪」并在聊天中启动共创 · 亲密度 +10');
+              },
+              child: Container(
+                width: double.infinity,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1D5BD6),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.chat_bubble_outline_rounded, size: 19, color: Colors.white),
+                    SizedBox(width: 8),
+                    Text(
+                      '立即开始',
+                      style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: Colors.white),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pool = state.showCompletedGoalsOnly
+        ? state.museTrackedGoals.where((g) => g.completed).toList()
+        : state.museTrackedGoals;
+    final visibleGoals = state.showMoreTrackedGoals ? pool : pool.take(4).toList();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 4, 18, 28),
+      children: [
+        // 1. 绿色小圆点「● 追踪」分区（1:1 复刻截图 #8）
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: Colors.white),
+            boxShadow: SamesoulShadow.card,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 20,
+                    height: 20,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFDCFCE7),
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Container(
+                      width: 8.5,
+                      height: 8.5,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF16A34A),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    state.showCompletedGoalsOnly ? '已完成目标' : '追踪',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF16A34A)),
+                  ),
+                  const Spacer(),
+                  GestureDetector(
+                    onTap: () => _openCreateCategoryGoalSheet(context, '效率'),
+                    child: const Icon(Icons.add_rounded, size: 22, color: Color(0xFF8E8E93)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              if (visibleGoals.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text('暂无已完成目标，勾选左侧方框即可归档完成。', style: SamesoulText.rowSubtitle),
+                )
+              else
+                for (final g in visibleGoals)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        GestureDetector(
+                          onTap: () {
+                            state.toggleTrackedGoalDone(g.id);
+                            showSamesoulToast(context, g.completed ? '🎉 目标已标记完成 · 亲密度 +5' : '已恢复追踪中');
+                          },
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            margin: const EdgeInsets.only(top: 1),
+                            decoration: BoxDecoration(
+                              color: g.completed ? const Color(0xFF111111) : Colors.transparent,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: g.completed ? const Color(0xFF111111) : const Color(0xFFA1A1AA),
+                                width: 1.8,
+                              ),
+                            ),
+                            child: g.completed ? const Icon(Icons.check_rounded, size: 15, color: Colors.white) : null,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                g.title,
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF111111),
+                                  decoration: g.completed ? TextDecoration.lineThrough : null,
+                                ),
+                              ),
+                              if (state.goalShowSubtitles) ...[
+                                const SizedBox(height: 3),
+                                Text(
+                                  g.subtitle,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 13.5, color: Color(0xFF71717A), height: 1.38),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () {
+                            state.setTab(0);
+                            state.sendChatMessage('请汇报目标「${g.title}」的当前进度与下一步建议');
+                          },
+                          icon: const Icon(Icons.more_vert_rounded, size: 19, color: Color(0xFFA1A1AA)),
+                        ),
+                      ],
+                    ),
+                  ),
+
+              if (pool.length > 4)
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => state.setShowMoreTrackedGoals(!state.showMoreTrackedGoals),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.drag_indicator_rounded, size: 18, color: Color(0xFF8E8E93)),
+                        const SizedBox(width: 6),
+                        Text(
+                          state.showMoreTrackedGoals ? '收起部分项' : '显示更多',
+                          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: Color(0xFF8E8E93)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+
+        // 2. 创建目标 7 大分类（1:1 复刻截图 #9：健康 / 人际关系 / 金融 / 事业 / 兴趣 / 效率 / 其他）
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: Colors.white),
+            boxShadow: SamesoulShadow.card,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '创建目标',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF111111)),
+              ),
+              const SizedBox(height: 10),
+              for (final cat in _goalCategories)
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => _openCreateCategoryGoalSheet(context, cat.$2),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
+                    child: Row(
+                      children: [
+                        Icon(cat.$1, size: 22, color: const Color(0xFF8E8E93)),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Text(
+                            cat.$2,
+                            style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: Color(0xFF111111)),
+                          ),
+                        ),
+                        const Icon(Icons.add_rounded, size: 22, color: Color(0xFF8E8E93)),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

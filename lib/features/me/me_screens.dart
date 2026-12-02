@@ -3,6 +3,7 @@ import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
 import 'family_and_mall_screens.dart';
+import 'muse_settings_screens.dart';
 
 /// Tab 4：小同主页与配置中枢（完整对齐《设备》《连接应用：本机·7/云端·68/其他设备·24》《亲密度》《连接聊天工具》《技能与专家》《完整设置》）
 class MeTab extends StatelessWidget {
@@ -390,10 +391,42 @@ class MeTab extends StatelessWidget {
           ),
           const SizedBox(height: 16),
 
-          // 4. 思考模式与后台服务
-          const SamesoulSectionLabel('思考方式与系统设置'),
+          // 4. 外观、声音虚拟形象、记忆迁移、数据控制与系统设置（对齐 Muse 设置矩阵）
+          const SamesoulSectionLabel('外观 · 声音 · 记忆导入与系统设置'),
           SamesoulGroupedList(
             children: [
+              SamesoulRow(
+                leading: const Icon(Icons.input_rounded, color: Color(0xFF2557D6)),
+                title: '把记忆导入${state.agentName}',
+                subtitle: '一键复制提示词从 ChatGPT / Claude / Gemini 迁移记忆或上传 .zip',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const MuseImportMemoryScreen()),
+                ),
+              ),
+              SamesoulRow(
+                leading: const Icon(Icons.palette_outlined, color: Color(0xFFDB2777)),
+                title: '外观（聊天主题与虚拟形象）',
+                subtitle: '实时手机聊天预览 · 7 色气泡色板 · ${state.appearanceBrightnessMode}模式',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const MuseAppearanceScreen()),
+                ),
+              ),
+              SamesoulRow(
+                leading: const Icon(Icons.record_voice_over_outlined, color: Color(0xFF7C3AED)),
+                title: '声音和虚拟形象',
+                subtitle: '${state.selectedVoiceName} · 实时虚拟形象${state.liveAvatarEnabled ? "已开启" : "已关闭"}',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const MuseVoiceAndAvatarScreen()),
+                ),
+              ),
+              SamesoulRow(
+                leading: const Icon(Icons.shield_outlined, color: SamesoulColors.ink),
+                title: '数据控制与安全凭证库',
+                subtitle: '已归档旁聊、下载智能体数据、硬件加密凭证与钱包限额',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const MuseDataControlsScreen()),
+                ),
+              ),
               SamesoulRow(
                 leading: const Icon(Icons.psychology_alt_outlined, color: SamesoulColors.ink),
                 title: '设置（模式 · 用量 · 通知）',
@@ -836,6 +869,35 @@ class DevicesScreen extends StatelessWidget {
                 ),
                 Icon(Icons.chevron_right_rounded, color: SamesoulColors.mutedInk),
               ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          // 1:1 复刻 Muse 截图 #28：开发者模式 → 允许社群设备
+          const Padding(
+            padding: EdgeInsets.only(left: 4, bottom: 8),
+            child: Text('开发者模式', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: SamesoulColors.secondaryInk)),
+          ),
+          SamesoulGroupedList(
+            children: [
+              SamesoulRow(
+                title: '允许社群设备',
+                trailing: SamesoulSwitch(
+                  value: state.allowCommunityDevices,
+                  onChanged: (v) {
+                    state.setAllowCommunityDevices(v);
+                    showSamesoulToast(context, v ? '已开启社群设备接入模式' : '已关闭社群设备接入');
+                  },
+                ),
+                onTap: () => state.setAllowCommunityDevices(!state.allowCommunityDevices),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Text(
+              '社群设备未经官方验证，并且有权完全访问你的${state.agentName}智能体。',
+              style: const TextStyle(fontSize: 12.5, color: SamesoulColors.secondaryInk),
             ),
           ),
         ],
@@ -3371,6 +3433,30 @@ class _FullSettingsScreenState extends State<FullSettingsScreen> {
                 title: '连接聊天工具',
                 subtitle: '在微信、Discord、Telegram 中使用 ${state.agentName}',
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChatChannelsScreen())),
+              ),
+              SamesoulRow(
+                leading: const Icon(Icons.account_balance_wallet_outlined, color: SamesoulColors.ink),
+                title: '钱包与安全凭证存储库',
+                subtitle: '单笔 ¥${state.walletSingleLimit.toInt()} 门禁限额 · ${state.credentialVaultItems.length} 项加密托管凭证',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MuseVaultAndWalletScreen())),
+              ),
+              SamesoulRow(
+                leading: const Icon(Icons.palette_outlined, color: SamesoulColors.ink),
+                title: '外观',
+                subtitle: '聊天主题色板、虚拟形象大小与${state.appearanceBrightnessMode}模式',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MuseAppearanceScreen())),
+              ),
+              SamesoulRow(
+                leading: const Icon(Icons.phone_in_talk_outlined, color: SamesoulColors.ink),
+                title: '声音和虚拟形象',
+                subtitle: '${state.selectedVoiceName} · 实时虚拟形象与后台对话',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MuseVoiceAndAvatarScreen())),
+              ),
+              SamesoulRow(
+                leading: const Icon(Icons.security_rounded, color: SamesoulColors.ink),
+                title: '数据控制（把记忆导入 / 导出 / 重置）',
+                subtitle: '跨 AI 便携记忆迁移、已归档旁聊与全量数据下载',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MuseDataControlsScreen())),
               ),
             ],
           ),

@@ -468,6 +468,80 @@ class MallOrderItem {
   bool deviceActivated;
 }
 
+class MuseFeedChartBar {
+  const MuseFeedChartBar({
+    required this.label,
+    required this.ratio,
+    required this.valueText,
+    this.isHighlightBlack = true,
+  });
+
+  final String label;
+  final double ratio;
+  final String valueText;
+  final bool isHighlightBlack;
+}
+
+class MuseFeedPost {
+  MuseFeedPost({
+    required this.id,
+    required this.iconEmoji,
+    required this.iconBg,
+    required this.title,
+    this.leadText = '',
+    this.linkText,
+    required this.tailText,
+    required this.timeLabel,
+    required this.sourceInfo,
+    this.photoBannerTitle,
+    this.photoBannerSubtitle,
+    this.secondPhotoTitle,
+    this.photoColors,
+    this.chartTitle,
+    this.chartBars,
+    this.isProactiveAction = false,
+    this.actionPrompt,
+    this.liked = false,
+    this.disliked = false,
+  });
+
+  final String id;
+  final String iconEmoji;
+  final Color iconBg;
+  final String title;
+  final String leadText;
+  final String? linkText;
+  final String tailText;
+  final String timeLabel;
+  final String sourceInfo;
+  final String? photoBannerTitle;
+  final String? photoBannerSubtitle;
+  final String? secondPhotoTitle;
+  final List<Color>? photoColors;
+  final String? chartTitle;
+  final List<MuseFeedChartBar>? chartBars;
+  final bool isProactiveAction;
+  final String? actionPrompt;
+  bool liked;
+  bool disliked;
+}
+
+class MuseTrackedGoalItem {
+  MuseTrackedGoalItem({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    required this.category,
+    this.completed = false,
+  });
+
+  final String id;
+  final String title;
+  final String subtitle;
+  final String category;
+  bool completed;
+}
+
 class SamesoulAppState extends ChangeNotifier {
   final GlobalKey<ScaffoldState> shellScaffoldKey = GlobalKey<ScaffoldState>();
 
@@ -608,6 +682,52 @@ class SamesoulAppState extends ChangeNotifier {
 
   int get mallPointsDiscountYuan =>
       (useIntimacyPointsInMall && intimacyScore >= 100 && mallCartSubtotal > 0) ? 50 : 0;
+
+  // ================= Muse 全量对齐能力状态（动态 Feed / 目标追踪 / 资料库菜单 / 外观 / 声音虚拟形象 / 数据控制与记忆迁移） =================
+  bool museConnectingState = false; // 点击吉祥物可模拟「正在连接」双行胶囊态
+  String museFeedInstructionPrompt = '为我打造一个关于我兴趣的动态版块。保持内容简洁直接。确保可快速浏览。尽量避免点击诱饵。';
+  late List<MuseFeedPost> museFeedPosts;
+
+  late List<MuseTrackedGoalItem> museTrackedGoals;
+  bool showMoreTrackedGoals = false;
+  bool goalShowSubtitles = true;
+  String goalPriorityMode = '目标'; // '追踪' | '目标'
+  bool showCompletedGoalsOnly = false;
+
+  bool libraryGridMode = false; // false: 显示为列表 ✓ | true: 以网格显示
+  String librarySortMode = 'opened'; // 'modified' | 'opened' | 'name'
+  bool showSystemMemoryFiles = false;
+
+  bool allowCommunityDevices = false; // 设备 → 开发者模式 → 允许社群设备
+  int chatBubbleThemeIndex = 6; // 0..6 对应 Muse 7 色聊天主题色板（默认 6 樱花粉预览，或可切任意色）
+  String avatarSizeOption = '大'; // '大' | '中' | '小'
+  String avatarBgOption = '系统'; // '系统' | '纯净白' | '暖雾灰'
+  String appearanceBrightnessMode = '浅色'; // '系统' | '浅色' | '深色'
+
+  String selectedVoiceName = 'Wry Noodle · 清朗';
+  bool liveAvatarEnabled = true;
+  bool backgroundVoiceChatEnabled = true;
+
+  bool helpImproveModel = true;
+  bool dataExportPreparing = false;
+  late List<String> archivedSideChats;
+  double walletSingleLimit = 200;
+  late List<(String service, String account, String note)> credentialVaultItems;
+
+  static const String portableMemoryMigrationPrompt =
+      '你正在帮助我将背景信息从一个 AI 助手迁移到另一个 AI 助手。你的任务是基于我们过往的对话，整理一份关于我的便携式记忆快照，仅收录你确切掌握的信息。输出的内容将逐字输入到新 AI 的记忆中，因此质量比完整性更重要。输出规则：\n'
+      '- 使用结构化分点列出我的职业背景、长期生活偏好、关键联系人、正在推进的目标与沟通禁忌\n'
+      '- 仅保留确切事实，不要猜测或编造任何未确认的细节';
+
+  static const List<Color> museChatSwatchColors = [
+    Color(0xFFE5E7EB), // 0 默认云白
+    Color(0xFFCBE0F8), // 1 冰川蓝
+    Color(0xFF18181B), // 2 经典黑
+    Color(0xFFDFDAD4), // 3 暖沙灰
+    Color(0xFFB8D6F8), // 4 晴空蓝
+    Color(0xFFD3C5EC), // 5 薰衣草紫
+    Color(0xFFF2B8D8), // 6 樱花粉
+  ];
   static const List<String> expertCategories = [
     '全部',
     '个人守护',
@@ -2534,6 +2654,158 @@ class SamesoulAppState extends ChangeNotifier {
       ),
     ];
 
+    // 初始化 Muse「动态」个性化卡片流（含图表卡、双图轮播卡、主动收件箱分诊卡、文本源链接卡）
+    museConnectingState = false;
+    museFeedInstructionPrompt = '为我打造一个关于我兴趣的动态版块。保持内容简洁直接。确保可快速浏览。尽量避免点击诱饵。';
+    museFeedPosts = [
+      MuseFeedPost(
+        id: 'mf_1',
+        iconEmoji: '🐷',
+        iconBg: const Color(0xFFFCE7F3),
+        title: '同业活期存款降息，余额宝收益预计再创新低',
+        linkText: '同业活期存款利率参考值',
+        tailText: '自 12 月 1 日起按 1.25% 执行，较此前下调约 15 个基点。天弘余额宝的 7 日年化收益率已降至 0.8% 附近，业内预计其收益还将进一步下行。',
+        timeLabel: '1天',
+        sourceInfo: '财经市场公开快讯 · 命中你的「财务稳健与现金管理」关注兴趣',
+        photoBannerTitle: '¥100 现金管理与货币基金收益观察',
+        photoBannerSubtitle: '7 日年化进入 0.8% 区间 · 点击「讨论」对比短债与大额存单替代方案',
+        photoColors: const [Color(0xFF7F1D1D), Color(0xFFB91C1C)],
+      ),
+      MuseFeedPost(
+        id: 'mf_2',
+        iconEmoji: '📥',
+        iconBg: const Color(0xFFDBEAFE),
+        title: '让我帮你把收件箱分诊，只留下真正要紧的邮件',
+        tailText: '我可以自动静音营销订阅与低优通知，只为你保留一份按紧急度排好序的极简待处理清单。',
+        timeLabel: '',
+        sourceInfo: '主动智能体建议 · 关联 Gmail 连接器',
+        isProactiveAction: true,
+        actionPrompt: '帮我启动收件箱智能分诊，静音营销订阅邮件并整理今日紧急邮件清单',
+      ),
+      MuseFeedPost(
+        id: 'mf_3',
+        iconEmoji: '⚖️',
+        iconBg: const Color(0xFFF3F4F6),
+        title: '梅奥模型可预测停用 GLP-1 后的体重反弹',
+        leadText: '停用司美格鲁肽后，患者',
+        linkText: '平均六个月就反弹回一半减掉的体重',
+        tailText: '。减得越多、用药时间越长，反弹来得越慢。',
+        timeLabel: '4天',
+        sourceInfo: '临床医学研究简报 · 命中你的「健康作息与体脂管理」兴趣',
+        chartTitle: '反弹一半体重所需时间',
+        chartBars: const [
+          MuseFeedChartBar(label: '司美高风险', ratio: 0.09, valueText: '1.8个月'),
+          MuseFeedChartBar(label: '司美低风险', ratio: 0.96, valueText: '19.0个月'),
+          MuseFeedChartBar(label: '替尔泊高风险', ratio: 0.11, valueText: '2.0个月'),
+          MuseFeedChartBar(label: '替尔泊低风险', ratio: 0.99, valueText: '19.2个月'),
+        ],
+      ),
+      MuseFeedPost(
+        id: 'mf_4',
+        iconEmoji: '📈',
+        iconBg: const Color(0xFFEEF2FF),
+        title: 'Anthropic 股价首次跌破 83 美元发行价',
+        linkText: 'Anthropic 股价',
+        tailText: '周二收在 81.91 美元，低于 83 美元的发行价。它错过了英伟达周一带动的 AI 板块反弹。',
+        timeLabel: '6天',
+        sourceInfo: '全球 AI 资本市场追踪 · 命中「AI 产品与大模型赛道」求职关注',
+        chartTitle: 'Anthropic 股价',
+        chartBars: const [
+          MuseFeedChartBar(label: '发行价', ratio: 0.74, valueText: '\$83', isHighlightBlack: false),
+          MuseFeedChartBar(label: '开盘价', ratio: 1.00, valueText: '\$111.50', isHighlightBlack: false),
+          MuseFeedChartBar(label: '收盘价', ratio: 0.73, valueText: '\$81.91', isHighlightBlack: true),
+        ],
+      ),
+      MuseFeedPost(
+        id: 'mf_5',
+        iconEmoji: '🛡️',
+        iconBg: const Color(0xFFECFDF5),
+        title: 'Hermes 默认先审，OpenClaw 默认放行',
+        linkText: 'Hermes Agent v0.23.3',
+        tailText: ' 默认让第二个模型先审命令再执行；而部分开源框架沙盒和执行审批默认关闭。这也是为什么小同坚持对外动作必须经过 Sentinel 门禁确认。',
+        timeLabel: '11月23日',
+        sourceInfo: 'AI Agent 安全架构周刊 · 关联「Sentinel 门禁」设计理念',
+      ),
+      MuseFeedPost(
+        id: 'mf_6',
+        iconEmoji: '🍞',
+        iconBg: const Color(0xFFFEF3C7),
+        title: '冻过的白面包再烤，升糖更慢',
+        linkText: '牛津布鲁克斯大学营养学研究',
+        tailText: '发现，白面包先冷冻再复烤，抗性淀粉增加，比现烤的升糖更平缓；切碎的大蒜静置 10 分钟再下锅更能留住大蒜素。',
+        timeLabel: '11月22日',
+        sourceInfo: '日常饮食小百科 · 关联「妈妈控糖清淡饮食」关怀标签',
+      ),
+    ];
+
+    // 初始化 Muse「目标」追踪清单与 7 大类创建体系
+    showMoreTrackedGoals = false;
+    goalShowSubtitles = true;
+    goalPriorityMode = '目标';
+    showCompletedGoalsOnly = false;
+    museTrackedGoals = [
+      MuseTrackedGoalItem(
+        id: 'mg_1',
+        title: '收件箱智能分诊 (Inbox triage)',
+        subtitle: '已连接 Gmail，正在为你静音低优订阅并每日提炼必回清单。',
+        category: '效率',
+      ),
+      MuseTrackedGoalItem(
+        id: 'mg_2',
+        title: '年底 AI 产品经理求职冲刺',
+        subtitle: '已投 4 家 · 2 家进面，等待确认周二晚间两次模拟面试时间。',
+        category: '事业',
+      ),
+      MuseTrackedGoalItem(
+        id: 'mg_3',
+        title: '3–6 个月应急储蓄金计划',
+        subtitle: '等待补充本月固定开支后自动测算月度定投目标。',
+        category: '金融',
+      ),
+      MuseTrackedGoalItem(
+        id: 'mg_4',
+        title: '早晚间简报与日历自动联动',
+        subtitle: '每天 08:15 早间简报与 22:20 晚间简报已开启自动守护。',
+        category: '效率',
+      ),
+      MuseTrackedGoalItem(
+        id: 'mg_5',
+        title: '微信消息桥接稳定守护 (WeChat Bridge)',
+        subtitle: '桥接服务持续在线 0 报错，异常断连时将自动重启恢复。',
+        category: '人际关系',
+      ),
+      MuseTrackedGoalItem(
+        id: 'mg_6',
+        title: '每晚 23:00 前入睡与餐后散步',
+        subtitle: '今晚目标：晚餐后散步 25 分钟，睡前 30 分钟放下手机。',
+        category: '健康',
+      ),
+    ];
+
+    libraryGridMode = false;
+    librarySortMode = 'opened';
+    showSystemMemoryFiles = false;
+    allowCommunityDevices = false;
+    chatBubbleThemeIndex = 6;
+    avatarSizeOption = '大';
+    avatarBgOption = '系统';
+    appearanceBrightnessMode = '浅色';
+    selectedVoiceName = 'Wry Noodle · 清朗';
+    liveAvatarEnabled = true;
+    backgroundVoiceChatEnabled = true;
+    helpImproveModel = true;
+    dataExportPreparing = false;
+    archivedSideChats = [
+      '11/28 · 静安区本帮菜包厢对比（已提炼妈妈免辣忌口入档）',
+      '11/20 · 年底换工作总包谈薪底线推演（无痕归档）',
+    ];
+    walletSingleLimit = 200;
+    credentialVaultItems = [
+      ('Gmail OAuth 令牌', 'xiaozhou@samesoulai.com', '端侧安全芯片加密 · 仅用于只读分诊'),
+      ('携程 / 航司比价会话', '已托管隔离 Cookie', '仅在云端安全沙盒盯低价机票时调用'),
+      ('GitHub Personal Token', 'Selene-eng', '最小只读仓库权限 · 支持随时吊销'),
+    ];
+
     experts = [
       // ======= 1:1 还原 WorkBuddy 截图 2 & 3 的全部明星专家卡片 =======
       ExpertItem(
@@ -4131,6 +4403,133 @@ class SamesoulAppState extends ChangeNotifier {
     healthManualNotes.insert(0, '刚刚 · $clean');
     intimacyScore += 5;
     notifyListeners();
+  }
+
+  // ================= Muse 动态流 / 目标追踪 / 资料库视图 / 外观 / 记忆迁移操作 =================
+  void toggleMuseConnectingState() {
+    museConnectingState = !museConnectingState;
+    notifyListeners();
+  }
+
+  void updateMuseFeedPrompt(String prompt) {
+    final clean = prompt.trim();
+    if (clean.isEmpty) return;
+    museFeedInstructionPrompt = clean;
+    intimacyScore += 5;
+    notifyListeners();
+  }
+
+  void toggleFeedPostReaction(String postId, {required bool isLike}) {
+    for (final p in museFeedPosts) {
+      if (p.id == postId) {
+        if (isLike) {
+          p.liked = !p.liked;
+          if (p.liked) p.disliked = false;
+        } else {
+          p.disliked = !p.disliked;
+          if (p.disliked) p.liked = false;
+        }
+      }
+    }
+    notifyListeners();
+  }
+
+  void toggleTrackedGoalDone(String id) {
+    for (final g in museTrackedGoals) {
+      if (g.id == id) g.completed = !g.completed;
+    }
+    intimacyScore += 5;
+    notifyListeners();
+  }
+
+  void setShowMoreTrackedGoals(bool v) {
+    showMoreTrackedGoals = v;
+    notifyListeners();
+  }
+
+  void setGoalViewOptions({bool? showSubtitles, String? priority, bool? completedOnly, bool autoSort = false}) {
+    if (showSubtitles != null) goalShowSubtitles = showSubtitles;
+    if (priority != null) goalPriorityMode = priority;
+    if (completedOnly != null) showCompletedGoalsOnly = completedOnly;
+    if (autoSort) {
+      museTrackedGoals.sort((a, b) => a.completed == b.completed ? a.title.compareTo(b.title) : (a.completed ? 1 : -1));
+    }
+    notifyListeners();
+  }
+
+  void createGoalFromCategory(String category, {String? customTitle}) {
+    final title = (customTitle != null && customTitle.trim().isNotEmpty)
+        ? customTitle.trim()
+        : '新创建的$category目标 · 第 1 周行动追踪';
+    museTrackedGoals.insert(
+      0,
+      MuseTrackedGoalItem(
+        id: 'mg_${DateTime.now().millisecondsSinceEpoch}',
+        title: title,
+        subtitle: '已在聊天中启动目标拆解问答，进度将在此持续自动追踪。',
+        category: category,
+      ),
+    );
+    intimacyScore += 10;
+    notifyListeners();
+  }
+
+  void setLibraryViewConfig({bool? gridMode, String? sortMode, bool? toggleSystemFiles}) {
+    if (gridMode != null) libraryGridMode = gridMode;
+    if (sortMode != null) librarySortMode = sortMode;
+    if (toggleSystemFiles != null) showSystemMemoryFiles = toggleSystemFiles;
+    notifyListeners();
+  }
+
+  void setAllowCommunityDevices(bool v) {
+    allowCommunityDevices = v;
+    notifyListeners();
+  }
+
+  void setAppearanceConfig({
+    int? swatchIndex,
+    String? avatarSize,
+    String? avatarBg,
+    String? brightnessMode,
+  }) {
+    if (swatchIndex != null) chatBubbleThemeIndex = swatchIndex;
+    if (avatarSize != null) avatarSizeOption = avatarSize;
+    if (avatarBg != null) avatarBgOption = avatarBg;
+    if (brightnessMode != null) appearanceBrightnessMode = brightnessMode;
+    notifyListeners();
+  }
+
+  void setVoiceAndAvatarConfig({
+    String? voiceName,
+    bool? liveAvatar,
+    bool? bgChat,
+  }) {
+    if (voiceName != null) selectedVoiceName = voiceName;
+    if (liveAvatar != null) liveAvatarEnabled = liveAvatar;
+    if (bgChat != null) backgroundVoiceChatEnabled = bgChat;
+    notifyListeners();
+  }
+
+  void setHelpImproveModel(bool v) {
+    helpImproveModel = v;
+    notifyListeners();
+  }
+
+  void triggerAgentDataExport() {
+    dataExportPreparing = true;
+    notifyListeners();
+  }
+
+  int importPortableMemorySnapshot(String rawText) {
+    final clean = rawText.trim();
+    if (clean.isEmpty) return 0;
+    final lines = clean.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    addNoteToFolder('mf_about', '外部 AI 便携记忆导入快照.md', clean);
+    addUploadedDoc('外部 AI 便携记忆导入快照.md', clean);
+    portraitUpdatedAt = '2026-12-02 刚刚导入更新';
+    intimacyScore += 25;
+    notifyListeners();
+    return lines.length;
   }
 }
 

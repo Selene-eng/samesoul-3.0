@@ -6,6 +6,7 @@ import '../../shared/widgets/samesoul_widgets.dart';
 import '../me/me_screens.dart';
 import '../work/work_screens.dart';
 import 'briefing_edit_screen.dart';
+import 'muse_feed_and_drawer.dart';
 
 /// Tab 0：聊天主页（单流全能对话 + 移动端高频快捷胶囊 + 点子 + 无痕旁聊）
 class ChatHomeTab extends StatelessWidget {
@@ -41,17 +42,26 @@ class ChatHomeTab extends StatelessWidget {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 12, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 10, 14, 8),
             child: Row(
               children: [
+                MuseCircleMenuButton(
+                  onTap: () => state.shellScaffoldKey.currentState?.openDrawer(),
+                ),
+                const SizedBox(width: 10),
                 const Text('聊天', style: SamesoulText.heroTitle),
-                const SizedBox(width: 8),
-                const SamesoulBadge.ok('端云在线'),
                 const Spacer(),
                 _TopActionPill(
-                  label: '💡 点子${state.ideas.isNotEmpty ? " ${state.ideas.length}" : ""}',
+                  label: '📰 动态',
                   onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const IdeasScreen()),
+                    MaterialPageRoute(builder: (_) => const MuseFeedScreen()),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                _TopActionPill(
+                  label: '💡 点子',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const MuseIdeasFullScreen()),
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -690,7 +700,11 @@ class ChatBubbleItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final state = SamesoulScope.of(context);
     final isUser = msg.isUser;
+    final swatchBg = SamesoulAppState.museChatSwatchColors[state.chatBubbleThemeIndex];
+    final userBg = state.chatBubbleThemeIndex == 1 ? theme.userBubbleBackgroundColor : swatchBg;
+    final isDarkUserBubble = isUser && state.chatBubbleThemeIndex == 2;
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
@@ -698,7 +712,7 @@ class ChatBubbleItem extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
           decoration: BoxDecoration(
-            color: isUser ? theme.userBubbleBackgroundColor : SamesoulColors.solidSurface.withValues(alpha: 0.92),
+            color: isUser ? userBg : SamesoulColors.solidSurface.withValues(alpha: 0.92),
             borderRadius: BorderRadius.only(
               topLeft: Radius.circular(isUser ? 18 : 6),
               topRight: Radius.circular(isUser ? 6 : 18),
@@ -718,7 +732,7 @@ class ChatBubbleItem extends StatelessWidget {
               Text(
                 msg.text,
                 style: SamesoulText.body.copyWith(
-                  color: isUser ? theme.userBubbleTextColor : SamesoulColors.ink,
+                  color: isDarkUserBubble ? Colors.white : (isUser ? theme.userBubbleTextColor : SamesoulColors.ink),
                 ),
               ),
               if (msg.actionLabel != null && onActionTap != null) ...[
