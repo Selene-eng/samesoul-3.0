@@ -1124,21 +1124,31 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       replyText = '$title，已在云电脑汇总主流声学实测与实时到手价，为你整理出 4 款千元档降噪耳机结构化对比表：';
       suggestions = ['帮我盯 Sony LinkBuds S 低于 799 元时提醒我', '把这份对比结论存入记忆'];
     }
-    // 6) 黄金趋势调研文档（云电脑 + 资料库落库 Tool Call）
-    else if (instruction.contains('黄金') &&
-        (instruction.contains('趋势') || instruction.contains('调研') || instruction.contains('文档'))) {
+    // 6) 黄金趋势 / @云电脑深度调研文档（云电脑 + 资料库落库 Tool Call）
+    else if ((cleanInput.contains('黄金') &&
+            (cleanInput.contains('趋势') || cleanInput.contains('调研') || cleanInput.contains('文档'))) ||
+        ((cleanInput.contains('云电脑') || cleanInput.contains('调研成文档')) &&
+            (cleanInput.contains('调研') || cleanInput.contains('文档') || cleanInput.contains('报告')))) {
       final exec = _executeToolOnState(
         state: state,
         toolName: 'run_cloud_pc_task',
-        args: {'task_kind': 'gold_research_doc', 'topic': instruction},
+        args: {'task_kind': 'gold_research_doc', 'topic': cleanInput},
       );
       executedLogs.add(exec.log);
       richType = exec.richWidgetType;
       actLabel = exec.actionLabel;
       actRoute = exec.actionRoute;
       taskSummary = exec.taskResultSummary;
-      replyText = '$title，云电脑已拉取近 4 个季度金价中枢与央行购金数据，生成趋势图并将《黄金市场近一年趋势深度调研.md》归档至你的资料库：';
-      suggestions = ['帮我设定 3–6 个月储蓄定投目标', '打开资料库查看全文'];
+      replyText = '$title，已交由 Linux 云电脑完成后台深度检索，生成趋势分析并将调研文档自动归档至你的资料库：';
+      suggestions = ['打开资料库查看全文', '帮我把核心结论整理成微信分享版'];
+    }
+    // 6b) 拆解具体执行步骤
+    else if (cleanInput.contains('拆解') && (cleanInput.contains('步骤') || cleanInput.contains('计划'))) {
+      replyText = '$title，按你最近的节奏帮你拆成 3 个马上能落地的步骤：\n'
+          '1. 先定清楚目标边界与截止时间（10 分钟内拍板）；\n'
+          '2. 把资料搜集、草稿撰写或盯盘交给我后台跑完 80%；\n'
+          '3. 关键节点进 Sentinel 门禁，你花 30 秒点个头即可对外发出。';
+      suggestions = ['把这 3 步加入今日待办', '继续补充细节'];
     }
     // 7) 路线规划、多地区周边推荐与景点好评榜团购卡（地图引擎 + 本地生活 Tool Call）
     else if (cleanInput.contains('路线') ||
@@ -1235,15 +1245,17 @@ ${injectedTools.map((e) => '- $e').join('\n')}
         final exec = _executeToolOnState(
           state: state,
           toolName: 'add_promise_ledger',
-          args: {'title': instruction},
+          args: {'title': cleanInput},
         );
         executedLogs.add(exec.log);
         actLabel = exec.actionLabel;
         actRoute = exec.actionRoute;
         taskSummary = exec.taskResultSummary;
       }
-      replyText = '$title，收到「$instruction」！我已结合你最近的 ${historyPreview.length} 轮上下文与召回资料（${recalledContext.first}）完成解析${isSideChat ? "（当前为无痕旁聊，未写入长期记忆）" : "，并同步记入双向承诺账本跟进"}。';
-      suggestions = ['拆解成 3 个具体执行步骤', '转交 @云电脑 深度调研成文档', '查看本轮 Agent 输入输出链路'];
+      replyText = isSideChat
+          ? '$title，收到「$cleanInput」（当前为无痕旁聊，不会写入长期记忆）。告诉我你想进一步怎么处理就行。'
+          : '$title，收到「$cleanInput」，已为你记入今日跟进清单。需要我直接帮你拆解步骤，还是交由云电脑整理成文档？';
+      suggestions = ['拆解成 3 个具体执行步骤', '转交 @云电脑 深度调研成文档'];
     }
 
     final modeNote = fallbackReason != null
@@ -1265,8 +1277,8 @@ ${injectedTools.map((e) => '- $e').join('\n')}
     );
 
     final tagText = executedLogs.isNotEmpty
-        ? '⚡ 调用 ${executedLogs.map((e) => e.toolName).join(", ")} · 召回 ${recalledContext.length} 项上下文'
-        : '🧠 五维上下文推理 · 挂载 ${injectedTools.length} 项工具';
+        ? (taskSummary ?? '已完成处理')
+        : '智能推理完成';
 
     return AgentTurnResult(
       replyText: replyText,

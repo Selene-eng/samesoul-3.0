@@ -910,35 +910,6 @@ class ChatBubbleItem extends StatelessWidget {
                     ),
                   ),
 
-                  // Output 要素 2：展示本轮真实执行的 Tool Call 芯片条
-                  if (msg.agentTrace != null && msg.agentTrace!.toolCalls.isNotEmpty) ...[
-                    const SizedBox(height: 9),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final tc in msg.agentTrace!.toolCalls)
-                          GestureDetector(
-                            onTap: () => showAgentTraceInspectorSheet(context, msg.agentTrace!),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFEFF6FF),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: const Color(0xFFBFDBFE)),
-                              ),
-                              child: Text(
-                                '🔧 ${tc.toolName} · ${tc.resultSummary}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF1D4ED8)),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-
                   if (msg.richWidgetType != null)
                     DoubaoRichMessageAttachment(type: msg.richWidgetType!),
 
@@ -1067,40 +1038,6 @@ class ChatBubbleItem extends StatelessWidget {
             ],
           ),
         if (msg.reactionEmoji != null) const SizedBox(height: 8),
-
-        // Output 要素 4：后续跟进建议芯片（点击直接触发下一轮 Agent 对话或打开链路透视）
-        if (!isUser && msg.agentTrace != null && msg.agentTrace!.followUpSuggestions.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 7, left: 2),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final sug in msg.agentTrace!.followUpSuggestions)
-                  GestureDetector(
-                    onTap: () {
-                      if (sug.contains('查看本轮 Agent')) {
-                        showAgentTraceInspectorSheet(context, msg.agentTrace!);
-                      } else {
-                        state.sendChatMessage(sug);
-                      }
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.88),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: const Color(0xFFDCE3EE)),
-                      ),
-                      child: Text(
-                        '$sug ›',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
       ],
     );
   }
