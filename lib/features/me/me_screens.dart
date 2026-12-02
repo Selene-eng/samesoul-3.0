@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
+import '../chat/doubao_rich_outputs.dart';
 import 'family_and_mall_screens.dart';
 import 'muse_settings_screens.dart';
 
@@ -732,10 +733,18 @@ class DevicesScreen extends StatelessWidget {
           ),
           const SizedBox(height: 18),
 
-          // 已连接主设备（Vivo V2415A + 云电脑，每张独立大圆角白底卡片）
+          // 已连接主设备（Vivo V2415A + 云电脑，点击「云电脑」直达 1:1 豆包《云电脑》详情页！）
           for (final dev in connectedMain) ...[
             GestureDetector(
-              onTap: () => _openDeviceSheet(context, state, dev),
+              onTap: () {
+                if (dev.deviceType == 'cloud_pc') {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const CloudComputerDetailScreen()),
+                  );
+                } else {
+                  _openDeviceSheet(context, state, dev);
+                }
+              },
               child: Container(
                 margin: const EdgeInsets.only(bottom: 12),
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),

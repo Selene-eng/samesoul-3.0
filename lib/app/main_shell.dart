@@ -221,9 +221,9 @@ class _MainShellState extends State<MainShell> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // 上层常驻动态输入框
+                      // 上层常驻动态输入框（1:1 对齐豆包截图 1：左 📷 拍照 + 中「发消息或按住说话」 + 右 ((•)) 实时语音 & ⊕ 加号）
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
                           color: const Color(0xFFF3F5F9),
                           borderRadius: BorderRadius.circular(SamesoulRadius.pill),
@@ -232,10 +232,14 @@ class _MainShellState extends State<MainShell> {
                           children: [
                             InkWell(
                               borderRadius: BorderRadius.circular(SamesoulRadius.pill),
-                              onTap: () => _openPlusFeedSheet(context, state),
+                              onTap: () {
+                                state.setTab(0);
+                                state.simulateMobileEntry('screenshot_todo');
+                                showSamesoulToast(context, '📷 已识图提取菜单/账单信息并自动核对家人忌口');
+                              },
                               child: const Padding(
                                 padding: EdgeInsets.all(6),
-                                child: Icon(Icons.add_rounded, size: 21, color: SamesoulColors.secondaryInk),
+                                child: Icon(Icons.camera_alt_outlined, size: 21, color: Color(0xFF111111)),
                               ),
                             ),
                             Expanded(
@@ -243,10 +247,10 @@ class _MainShellState extends State<MainShell> {
                                 controller: _dockInputCtrl,
                                 textInputAction: TextInputAction.send,
                                 onSubmitted: (_) => _submitDock(state),
-                                style: const TextStyle(fontSize: 13.5, color: SamesoulColors.ink),
+                                style: const TextStyle(fontSize: 14, color: SamesoulColors.ink),
                                 decoration: InputDecoration(
                                   hintText: state.dockInputHint,
-                                  hintStyle: const TextStyle(fontSize: 13.5, color: SamesoulColors.mutedInk),
+                                  hintStyle: const TextStyle(fontSize: 14, color: SamesoulColors.mutedInk),
                                   border: InputBorder.none,
                                   isDense: true,
                                   contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
@@ -266,18 +270,35 @@ class _MainShellState extends State<MainShell> {
                                   child: const Icon(Icons.arrow_upward_rounded, size: 16, color: Colors.white),
                                 ),
                               )
-                            else
+                            else ...[
                               InkWell(
                                 borderRadius: BorderRadius.circular(SamesoulRadius.pill),
                                 onTap: () {
                                   state.simulateMobileEntry('voice_flash');
-                                  showSamesoulToast(context, '🎙 5秒闪念已录入：自动拆解待办与云端机票盯盘');
+                                  showSamesoulToast(context, '🎙 实时语音对话（${state.selectedVoiceName}）：5秒闪念已拆解待办');
                                 },
-                                child: const Padding(
-                                  padding: EdgeInsets.all(6),
-                                  child: Icon(Icons.mic_none_rounded, size: 20, color: SamesoulColors.secondaryInk),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(4),
+                                  child: Container(
+                                    width: 24,
+                                    height: 24,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: const Color(0xFF111111), width: 1.6),
+                                    ),
+                                    child: const Icon(Icons.graphic_eq_rounded, size: 14, color: Color(0xFF111111)),
+                                  ),
                                 ),
                               ),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+                                onTap: () => _openPlusFeedSheet(context, state),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(4),
+                                  child: Icon(Icons.add_circle_outline_rounded, size: 24, color: Color(0xFF111111)),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),

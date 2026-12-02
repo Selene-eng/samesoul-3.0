@@ -6,11 +6,34 @@ import '../../shared/widgets/samesoul_widgets.dart';
 import '../me/me_screens.dart';
 import '../work/work_screens.dart';
 import 'briefing_edit_screen.dart';
+import 'doubao_rich_outputs.dart';
 import 'muse_feed_and_drawer.dart';
 
-/// Tab 0：聊天主页（单流全能对话 + 移动端高频快捷胶囊 + 点子 + 无痕旁聊）
-class ChatHomeTab extends StatelessWidget {
+/// Tab 0：聊天主页（对齐豆包顶部居中悬浮形象胶囊 + 多方案交互式行程地图输出 + 回到底部 `↓` + 云电脑/Muse动态/点子/旁聊）
+class ChatHomeTab extends StatefulWidget {
   const ChatHomeTab({super.key});
+
+  @override
+  State<ChatHomeTab> createState() => _ChatHomeTabState();
+}
+
+class _ChatHomeTabState extends State<ChatHomeTab> {
+  final ScrollController _scrollCtrl = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _scrollToBottom() {
+    if (!_scrollCtrl.hasClients) return;
+    _scrollCtrl.animateTo(
+      _scrollCtrl.position.maxScrollExtent,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
 
   void _handleRoute(BuildContext context, SamesoulAppState state, String route) {
     switch (route) {
@@ -41,15 +64,17 @@ class ChatHomeTab extends StatelessWidget {
       bottom: false,
       child: Column(
         children: [
+          // 顶部导航栏：左 `=` 抽屉 + 居中豆包/Muse 悬浮形象胶囊 + 右侧动态/点子/旁聊
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 14, 8),
+            padding: const EdgeInsets.fromLTRB(16, 6, 14, 4),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 MuseCircleMenuButton(
                   onTap: () => state.shellScaffoldKey.currentState?.openDrawer(),
                 ),
-                const SizedBox(width: 10),
-                const Text('聊天', style: SamesoulText.heroTitle),
+                const Spacer(),
+                const MuseFloatingAvatarBadge(),
                 const Spacer(),
                 _TopActionPill(
                   label: '📰 动态',
@@ -57,14 +82,14 @@ class ChatHomeTab extends StatelessWidget {
                     MaterialPageRoute(builder: (_) => const MuseFeedScreen()),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 5),
                 _TopActionPill(
                   label: '💡 点子',
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const MuseIdeasFullScreen()),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 5),
                 _TopActionPill(
                   label: '旁聊',
                   onTap: () => Navigator.of(context).push(
@@ -75,7 +100,7 @@ class ChatHomeTab extends StatelessWidget {
             ),
           ),
 
-          // 移动端个人高频入口快捷演示条
+          // 移动端高频入口 + 豆包「@云电脑」与「多方案行程地图」一键体验条
           SizedBox(
             height: 36,
             child: ListView(
@@ -83,11 +108,35 @@ class ChatHomeTab extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
                 _EntryQuickChip(
-                  label: '💬 微信转发即记',
+                  label: '💻 @云电脑',
                   highlight: true,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const CloudComputerDetailScreen()),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _EntryQuickChip(
+                  label: '🗺️ 行程地图',
+                  onTap: () {
+                    state.sendChatMessage('帮我生成周末两套周边一日游路线行程地图');
+                    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+                  },
+                ),
+                const SizedBox(width: 8),
+                _EntryQuickChip(
+                  label: '🐍 云电脑贪吃蛇',
+                  onTap: () {
+                    state.sendChatMessage('@云电脑 帮我做个贪吃蛇小游戏，打开网页就能玩');
+                    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+                  },
+                ),
+                const SizedBox(width: 8),
+                _EntryQuickChip(
+                  label: '💬 微信转发即记',
                   onTap: () {
                     state.simulateMobileEntry('wechat_forward');
                     showSamesoulToast(context, '模拟微信合并转发：已提取承诺并拟好草稿');
+                    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
                   },
                 ),
                 const SizedBox(width: 8),
@@ -98,41 +147,54 @@ class ChatHomeTab extends StatelessWidget {
                     showSamesoulToast(context, '模拟轻敲背面截屏：已核对妈妈忌口生成门禁单');
                   },
                 ),
-                const SizedBox(width: 8),
-                _EntryQuickChip(
-                  label: '🎙 耳机闪念',
-                  onTap: () {
-                    state.simulateMobileEntry('voice_flash');
-                    showSamesoulToast(context, '模拟 5 秒闪念：一语双办（提醒 + 云端盯机票）');
-                  },
-                ),
-                const SizedBox(width: 8),
-                _EntryQuickChip(
-                  label: '📥 对话导入 Skill',
-                  onTap: () {
-                    state.sendChatMessage('我想导入一个行业周报提炼 skill');
-                    showSamesoulToast(context, '已通过对话导入技能并挂载记忆可见锁');
-                  },
-                ),
               ],
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
 
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
+            child: Stack(
               children: [
-                for (final msg in state.chatMessages) ...[
-                  ChatBubbleItem(
-                    msg: msg,
-                    theme: theme,
-                    onActionTap: msg.actionRoute == null
-                        ? null
-                        : () => _handleRoute(context, state, msg.actionRoute!),
+                ListView(
+                  controller: _scrollCtrl,
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
+                  children: [
+                    for (final msg in state.chatMessages) ...[
+                      ChatBubbleItem(
+                        msg: msg,
+                        theme: theme,
+                        onActionTap: msg.actionRoute == null
+                            ? null
+                            : () => _handleRoute(context, state, msg.actionRoute!),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                  ],
+                ),
+                // 1:1 复刻豆包截图 1 底部居中的白色圆形回到底部「↓」悬浮按钮
+                Positioned(
+                  bottom: 6,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: GestureDetector(
+                      onTap: _scrollToBottom,
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.96),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFFE5E7EB)),
+                          boxShadow: const [
+                            BoxShadow(color: Color(0x18000000), blurRadius: 8, offset: Offset(0, 2)),
+                          ],
+                        ),
+                        child: const Icon(Icons.arrow_downward_rounded, size: 18, color: Color(0xFF111111)),
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 12),
-                ],
+                ),
               ],
             ),
           ),
@@ -735,6 +797,8 @@ class ChatBubbleItem extends StatelessWidget {
                   color: isDarkUserBubble ? Colors.white : (isUser ? theme.userBubbleTextColor : SamesoulColors.ink),
                 ),
               ),
+              if (msg.richWidgetType != null)
+                DoubaoRichMessageAttachment(type: msg.richWidgetType!),
               if (msg.actionLabel != null && onActionTap != null) ...[
                 const SizedBox(height: 9),
                 GestureDetector(

@@ -8,12 +8,14 @@ class ChatMessage {
     this.tag,
     this.actionLabel,
     this.actionRoute,
+    this.richWidgetType,
   });
   final bool isUser;
   final String text;
   final String? tag;
   final String? actionLabel;
   final String? actionRoute;
+  final String? richWidgetType; // 'doubao_route_map' | 'cloud_pc_table' | 'cloud_pc_gold_doc' | 'cloud_pc_snake_game'
 }
 
 class ApprovalItem {
@@ -815,7 +817,7 @@ class SamesoulAppState extends ChangeNotifier {
   String get narrativePortrait => wikiPortrait;
 
   String get dockInputHint => switch (activeTab) {
-        0 => '说点什么，或交给$agentName一件事...',
+        0 => '发消息或按住说话',
         1 => '补充今日安排，或让 $agentName 替你跟进...',
         2 => '我想导入一个 skill，你能帮我吗？ / 让 $agentName 帮你研究、规划或创作',
         3 => '告诉 $agentName 更多关于你的事...',
@@ -864,6 +866,19 @@ class SamesoulAppState extends ChangeNotifier {
         text: '收到！我已经在「事务 → 空间（求职）」里启动了后台调研和日程安排，产出《目标公司与岗位调研》已存入「记忆 → 资料库」。',
         actionLabel: '打开调研报告',
         actionRoute: 'mem_docs',
+      ),
+      ChatMessage(isUser: true, text: '帮我规划两套周末周边一日游路线，带行程地图'),
+      ChatMessage(
+        isUser: false,
+        tag: '多方案路线规划 · 实时地图引擎',
+        text: '方案一：新密伏羲山一日游（高山草甸与云上漫步）\n'
+            '• 上午从郑州市区自驾前往伏羲山凤泉湖·小马高原，打卡高山草甸与悬崖栈道。\n\n'
+            '方案二：中牟绿博园 + 黄河风景名胜区（园林与黄河文化）\n'
+            '• 上午先到郑州绿博园，园区较大，可步行、骑行或划船休闲。\n'
+            '• 下午前往郑州黄河风景名胜区，看炎黄二帝塑像、黄河景观与邙山步道。\n'
+            '• 黄河景区营业参考 08:00–18:00，17:30 停止入园；周末建议早点出发，避开出城拥堵。\n\n'
+            '下面是两套路线的行程地图：',
+        richWidgetType: 'doubao_route_map',
       ),
     ];
 
@@ -3512,6 +3527,48 @@ class SamesoulAppState extends ChangeNotifier {
           text: '已把「$trimmed」安装进技能库，可在「我的 → 能力中心」查看或调整范围。',
           actionLabel: '打开能力中心',
           actionRoute: 'me_cap',
+        ),
+      );
+    } else if (trimmed.contains('贪吃蛇') || trimmed.contains('小游戏')) {
+      chatMessages.add(
+        ChatMessage(
+          isUser: false,
+          tag: '💻 云电脑 (Linux · 2 vCPU) · 编码部署完成',
+          text: '已在你的 Linux 云电脑（4GB 内存）编写并启动了响应式网页版《贪吃蛇小游戏》，支持方向键与触屏操控，点击下方卡片即可直接开玩：',
+          richWidgetType: 'cloud_pc_snake_game',
+        ),
+      );
+    } else if (trimmed.contains('降噪耳机') || trimmed.contains('表格对比')) {
+      chatMessages.add(
+        ChatMessage(
+          isUser: false,
+          tag: '💻 云电脑 · 全网参数抓取与表格生成',
+          text: '已在云电脑汇总主流电商与声学实测数据，为你挑出 4 款千元档高口碑降噪耳机对比表：',
+          richWidgetType: 'cloud_pc_table',
+        ),
+      );
+    } else if (trimmed.contains('黄金') && (trimmed.contains('趋势') || trimmed.contains('调研') || trimmed.contains('文档'))) {
+      addUploadedDoc(
+        '黄金市场近一年趋势深度调研.md',
+        '由云电脑 (Linux) 自动抓取央行购金、实际利率与金价走势生成：\n1. 近一年国际金价累计中枢上移超 24%\n2. 全球央行连续增持与避险配置构成底部支撑\n3. 建议分批定投黄金 ETF，避免单次追高溢价饰品。',
+      );
+      chatMessages.add(
+        ChatMessage(
+          isUser: false,
+          tag: '💻 云电脑 · 深度调研文档已归档',
+          text: '已在云电脑拉取近一年国际与国内金价曲线、央行购金数据与宏观驱动因子，整理成完整文档并同步存入「记忆 → 资料库」：',
+          richWidgetType: 'cloud_pc_gold_doc',
+          actionLabel: '去资料库查看完整文档',
+          actionRoute: 'mem_docs',
+        ),
+      );
+    } else if (trimmed.contains('路线') || trimmed.contains('一日游') || trimmed.contains('行程地图') || trimmed.contains('绿博园') || trimmed.contains('伏羲山')) {
+      chatMessages.add(
+        ChatMessage(
+          isUser: false,
+          tag: '多方案路线规划 · 实时地图引擎',
+          text: '已结合实时路况与景区开放时间整理两套路线，点击地图顶部标签即可切换总览与各方案路线：\n\n下面是两套路线的行程地图：',
+          richWidgetType: 'doubao_route_map',
         ),
       );
     } else if (trimmed.contains('盯') || trimmed.contains('机票') || trimmed.contains('监控') || trimmed.contains('票')) {
