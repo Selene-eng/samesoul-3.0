@@ -2,6 +2,45 @@ import 'package:flutter/material.dart';
 import '../agent/agent_runtime.dart';
 import '../theme/samesoul_theme.dart';
 
+class ChatQuoteAttachment {
+  const ChatQuoteAttachment({
+    required this.displayTitle,
+    required this.fullContext,
+    this.emoji,
+  });
+  final String? emoji;
+  final String displayTitle;
+  final String fullContext;
+}
+
+class ForYouFeedItem {
+  ForYouFeedItem({
+    required this.id,
+    required this.iconType,
+    required this.emoji,
+    required this.title,
+    required this.timeAgo,
+    required this.body,
+    required this.ctaLabel,
+    required this.ctaDraftPrompt,
+    this.inlineTags = const [],
+    this.illustrationPose,
+    this.feedbackState,
+  });
+
+  final String id;
+  final String iconType; // 'pin' | 'robot' | 'bulb' | 'compass' | 'phone' | 'gift' | 'travel'
+  final String emoji;
+  final String title;
+  final String timeAgo;
+  final String body;
+  final List<String> inlineTags;
+  final String? illustrationPose; // 'wave' | 'compass' | 'phone_ok' | 'gift' | null
+  final String ctaLabel;
+  final String ctaDraftPrompt;
+  String? feedbackState; // 'like' | 'dislike' | null
+}
+
 class ChatMessage {
   ChatMessage({
     required this.isUser,
@@ -15,6 +54,8 @@ class ChatMessage {
     this.timeSeparator,
     this.agentTrace,
     this.isPendingThinking = false,
+    this.quotedText,
+    this.quotedEmoji,
   });
   final bool isUser;
   String text;
@@ -27,6 +68,8 @@ class ChatMessage {
   final String? timeSeparator; // 如 '11:25' 居中灰字时间条
   AgentTurnTrace? agentTrace; // 挂载本轮 Agent 五维输入 + Tool Call + 四维输出完整链路
   bool isPendingThinking;
+  final String? quotedText; // 1:1 复刻截图 3：蓝底气泡顶部引用条与输入框上方引用上下文
+  final String? quotedEmoji;
 }
 
 class ApprovalItem {
@@ -719,7 +762,15 @@ class SamesoulAppState extends ChangeNotifier {
   bool showSystemMemoryFiles = false;
 
   bool allowCommunityDevices = false; // 设备 → 开发者模式 → 允许社群设备
-  int chatBubbleThemeIndex = 6; // 0..6 对应 Muse 7 色聊天主题色板（默认 6 樱花粉预览，或可切任意色）
+  int chatBubbleThemeIndex = 1; // 默认 1 使用豆包同款亮皇家蓝气泡 (#0F6CF2) + 纯白文字；在「外观」可实时切换 7 色
+  int todayPrimaryView = 0; // 0: 猜你想要（对齐豆包第 2 栏「关心的事，我会替你留意着」） | 1: 今日简报与待办门禁
+  late List<ForYouFeedItem> forYouFeedItems;
+  ChatQuoteAttachment? pendingChatQuote;
+  String? pendingInputDraft;
+  int inputDraftRevision = 0;
+  String userInviteCode = 'XT-2400-ZHOU';
+  int invitedFriendsCount = 1;
+  int bonusQuotaEarned = 2400;
   String avatarSizeOption = '大'; // '大' | '中' | '小'
   String avatarBgOption = '系统'; // '系统' | '纯净白' | '暖雾灰'
   String appearanceBrightnessMode = '浅色'; // '系统' | '浅色' | '深色'
@@ -899,12 +950,98 @@ class SamesoulAppState extends ChangeNotifier {
             '下面是两套路线的行程地图：',
         richWidgetType: 'doubao_route_map',
       ),
+      // 1:1 复刻截图 3：引用邀请活动写文案 + 引用个人故事修改设定
+      ChatMessage(
+        isUser: false,
+        text: '微信好友私聊版\n'
+            '最近在用小同App，能主动替我留意待办、打电话订位、整理会议纪要。用我的邀请码 XT-2400-ZHOU 注册双方都可获得 2400 额度，日常帮忙安排提醒、整理文案都方便，快来一起体验吧。\n\n'
+            '朋友圈短句版\n'
+            '小同App邀请你来体验，好用顺手，邀请好友还有 2400 额度福利，期待和你一起用起来。',
+      ),
+      ChatMessage(
+        isUser: true,
+        timeSeparator: '10:31',
+        quotedText: '# 我们的故事，从你的下一件事开始。 **我是小同…',
+        text: '帮我修改设定：',
+      ),
+      ChatMessage(
+        isUser: false,
+        text: '可以修改。请告诉我具体要改哪一项，比如称呼、回复语气、偏好或长期目标；如果是要改称呼，直接写新称呼即可。',
+      ),
       // 1:1 复刻截图顶部的「✦ 主动推送」+ 👍 有用 / 👎 没用 闭环反馈卡片
       ChatMessage(
         isUser: false,
         isProactivePush: true,
         feedbackState: 'useful',
         text: '小周，你之前想建的每日英语单词推送一直没建成；现在定时任务名额空出来了。要我现在按每天 07:07、5 个单词（含释义、音标、例句和记忆提示）帮你建好吗？',
+      ),
+    ];
+
+    forYouFeedItems = [
+      ForYouFeedItem(
+        id: 'fy_weekend',
+        iconType: 'pin',
+        emoji: '📍',
+        title: '周末想逛点什么',
+        timeAgo: '1小时前',
+        body: '看展、逛市集，还是想动手做点东西？跟我说说你偏哪种，下次我按这个帮你挑。',
+        ctaLabel: '说说想玩什么',
+        ctaDraftPrompt: '说说想玩什么',
+      ),
+      ForYouFeedItem(
+        id: 'fy_antigravity',
+        iconType: 'robot',
+        emoji: '🤖',
+        title: '反重力上手：6步设置与汉化取舍',
+        timeAgo: '1小时前',
+        body: '你收藏的 Antigravity 教程串成上手路径：切软件工程布局、开极速模式、写好全局规则；Neon 动脑、Hydrogen 干活，开 Orchestrator 省额度；手机远程在设置里开启。汉化有分歧：手动补丁可能封号，优先官方渠道。',
+        inlineTags: const ['六步设置', '手机远程', '汉化争议'],
+        ctaLabel: '帮我写配置提示词',
+        ctaDraftPrompt: '帮我写配置提示词',
+      ),
+      ForYouFeedItem(
+        id: 'fy_proactive',
+        iconType: 'bulb',
+        emoji: '💡',
+        title: '在小同里，小同会更主动地帮你办事',
+        timeAgo: '1小时前',
+        body: '我会替你多想一步、多做一步，让你少操一些心。想做什么告诉我，我会持续跟进。你关心的事我会主动留意，有重要变化就来提醒你。',
+        illustrationPose: 'wave',
+        ctaLabel: '你能帮我做什么',
+        ctaDraftPrompt: '你能帮我做什么',
+      ),
+      ForYouFeedItem(
+        id: 'fy_discover',
+        iconType: 'compass',
+        emoji: '🧭',
+        title: '「猜你想要」推荐你关心的事',
+        timeAgo: '1小时前',
+        body: '我会结合我们聊过的内容和你授权的应用信息，为你推荐内容。点下方蓝色推荐词，和我接着聊。想多看什么，直接告诉我，比如“多推荐些旅行攻略”。',
+        illustrationPose: 'compass',
+        ctaLabel: '多推荐些旅行攻略',
+        ctaDraftPrompt: '多推荐些旅行攻略',
+      ),
+      ForYouFeedItem(
+        id: 'fy_phone',
+        iconType: 'phone',
+        emoji: '📞',
+        title: '不方便开口？我替你打电话沟通',
+        timeAgo: '1小时前',
+        body: '预订餐厅、预约服务，或询问营业时间？直接在对话里告诉我商家和具体要求，我可以替你打电话沟通，再把结果告诉你。',
+        illustrationPose: 'phone_ok',
+        ctaLabel: '帮我打个电话',
+        ctaDraftPrompt: '帮我打个电话',
+      ),
+      ForYouFeedItem(
+        id: 'fy_invite',
+        iconType: 'gift',
+        emoji: '🎁',
+        title: '邀请好友获得更多额度',
+        timeAgo: '1小时前',
+        body: '成功邀请1位好友使用小同App，就能获得2400额度。点上方的头像，在设置里找到邀请入口，把邀请码分享给朋友吧。',
+        illustrationPose: 'gift',
+        ctaLabel: '帮我写句邀请文案',
+        ctaDraftPrompt: '帮我写句邀请文案',
       ),
     ];
 
@@ -3519,9 +3656,104 @@ class SamesoulAppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setTodayPrimaryView(int viewIndex) {
+    todayPrimaryView = viewIndex.clamp(0, 1);
+    notifyListeners();
+  }
+
+  /// 点击「猜你想要」卡片的 `💬 蓝色胶囊` 或「记忆 → 个人画像」的 `引用修改设定` 时，挂载引用条 + 预填输入框并跳回聊天页（1:1 复刻截图 3）
+  void prepareQuoteChatDraft({
+    required String displayTitle,
+    required String fullContext,
+    required String draftPrompt,
+    String? emoji,
+  }) {
+    pendingChatQuote = ChatQuoteAttachment(
+      emoji: emoji,
+      displayTitle: displayTitle,
+      fullContext: fullContext,
+    );
+    pendingInputDraft = draftPrompt;
+    inputDraftRevision++;
+    activeTab = 0;
+    notifyListeners();
+  }
+
+  void clearPendingChatQuote() {
+    pendingChatQuote = null;
+    notifyListeners();
+  }
+
+  void setForYouItemFeedback(String itemId, bool isLike) {
+    for (final item in forYouFeedItems) {
+      if (item.id == itemId) {
+        final target = isLike ? 'like' : 'dislike';
+        item.feedbackState = item.feedbackState == target ? null : target;
+        if (item.feedbackState == 'like') {
+          intimacyScore += 3;
+          rules.insert(
+            0,
+            RuleItem(
+              title: '多留意此类话题：${item.title}',
+              source: '来自「猜你想要」点赞反馈',
+              category: 'user',
+            ),
+          );
+        } else if (item.feedbackState == 'dislike') {
+          rules.insert(
+            0,
+            RuleItem(
+              title: '减少推荐：${item.title}',
+              source: '来自「猜你想要」点踩反馈 · Dreaming 降权',
+              category: 'observing',
+            ),
+          );
+        }
+        break;
+      }
+    }
+    notifyListeners();
+  }
+
+  void addDynamicForYouRecommendation({
+    required String emoji,
+    required String title,
+    required String body,
+    required String ctaLabel,
+    required String ctaDraftPrompt,
+    List<String> inlineTags = const [],
+  }) {
+    forYouFeedItems.insert(
+      0,
+      ForYouFeedItem(
+        id: 'fy_dyn_${DateTime.now().millisecondsSinceEpoch}',
+        iconType: 'compass',
+        emoji: emoji,
+        title: title,
+        timeAgo: '刚刚',
+        body: body,
+        inlineTags: inlineTags,
+        ctaLabel: ctaLabel,
+        ctaDraftPrompt: ctaDraftPrompt,
+      ),
+    );
+    notifyListeners();
+  }
+
+  void claimSimulateInviteBonus() {
+    invitedFriendsCount += 1;
+    bonusQuotaEarned += 2400;
+    monthlyQuotaRemain = (monthlyQuotaRemain + 0.08).clamp(0.0, 1.0);
+    intimacyScore += 20;
+    notifyListeners();
+  }
+
   Future<void> sendChatMessage(String text) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
+
+    final attachedQuote = pendingChatQuote;
+    pendingChatQuote = null;
 
     final now = DateTime.now();
     final timeStr = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
@@ -3531,6 +3763,8 @@ class SamesoulAppState extends ChangeNotifier {
         isUser: true,
         text: trimmed,
         timeSeparator: timeStr,
+        quotedText: attachedQuote?.displayTitle,
+        quotedEmoji: attachedQuote?.emoji,
       ),
     );
 
@@ -3561,9 +3795,13 @@ class SamesoulAppState extends ChangeNotifier {
     chatMessages.add(placeholder);
     notifyListeners();
 
+    final effectiveInstruction = attachedQuote == null
+        ? trimmed
+        : '【引用卡片：${attachedQuote.emoji ?? ""} ${attachedQuote.displayTitle}｜原文摘要：${attachedQuote.fullContext}】\n$trimmed';
+
     final result = await SamesoulAgentRuntime.executeTurn(
       state: this,
-      userText: trimmed,
+      userText: effectiveInstruction,
       isSideChat: false,
     );
 

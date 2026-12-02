@@ -200,6 +200,14 @@ class SamesoulAgentRuntime {
     final combined = '$query ${recentMsgs.map((m) => m.text).join(" ")}'.toLowerCase();
     final hits = <String>[];
 
+    // 0) 若用户通过「猜你想要」或「记忆画像」引用了卡片，优先把引用原文注入第 4 维上下文资料
+    if (query.startsWith('【引用卡片：')) {
+      final endIdx = query.indexOf('】\n');
+      if (endIdx > 0) {
+        hits.add('[引用上下文] ${query.substring(1, endIdx)}');
+      }
+    }
+
     // 1) 检索人物页 Wiki 与家庭成员忌口
     for (final p in state.peopleWiki) {
       if (combined.contains(p.name.toLowerCase()) ||
@@ -277,6 +285,24 @@ ${injectedTools.map((e) => '- $e').join('\n')}
                 'value': {'type': 'string', 'description': '新的称呼或偏好内容'},
               },
               'required': ['action', 'value'],
+            },
+          },
+        },
+      if (!isSideChat)
+        {
+          'type': 'function',
+          'function': {
+            'name': 'update_for_you_feed',
+            'description': '根据用户表达的新兴趣（如旅行攻略、看展市集）实时更新「猜你想要」推荐流卡片',
+            'parameters': {
+              'type': 'object',
+              'properties': {
+                'emoji': {'type': 'string'},
+                'title': {'type': 'string'},
+                'body': {'type': 'string'},
+                'cta_label': {'type': 'string'},
+              },
+              'required': ['title', 'body'],
             },
           },
         },
@@ -404,6 +430,34 @@ ${injectedTools.map((e) => '- $e').join('\n')}
             taskResultSummary: '新偏好已写入长期记忆：「$val」',
           );
         }
+
+      case 'update_for_you_feed':
+        final emoji = (args['emoji'] ?? '🧭').toString();
+        final recTitle = (args['title'] ?? '专属兴趣新推荐').toString();
+        final recBody = (args['body'] ?? '已根据你刚才告诉我的偏好实时生成最新推荐卡片。').toString();
+        final ctaLabel = (args['cta_label'] ?? '展开详细清单').toString();
+        final rawTags = args['tags'];
+        final tags = rawTags is List ? rawTags.map((e) => e.toString()).toList() : const <String>[];
+        state.addDynamicForYouRecommendation(
+          emoji: emoji,
+          title: recTitle,
+          body: recBody,
+          ctaLabel: ctaLabel,
+          ctaDraftPrompt: ctaLabel,
+          inlineTags: tags,
+        );
+        return (
+          log: AgentToolCallLog(
+            toolName: 'update_for_you_feed',
+            argumentsJson: argsJson,
+            resultSummary: '已在「猜你想要」顶部新增卡片：《$recTitle》',
+            scopeLock: '🔒 猜你想要推荐引擎',
+          ),
+          richWidgetType: null,
+          actionLabel: '去「猜你想要」查看新卡片',
+          actionRoute: 'for_you_feed',
+          taskResultSummary: '「猜你想要」已置顶更新：《$recTitle》',
+        );
 
       case 'create_scheduled_task':
         final title = (args['title'] ?? '定时主动推送任务').toString();
@@ -676,12 +730,31 @@ ${injectedTools.map((e) => '- $e').join('\n')}
     List<String> suggestions;
 
     final title = state.userPreferredTitle;
-    final lower = instruction.toLowerCase();
+    final cleanInput = instruction.startsWith('【引用卡片：') && instruction.contains('】\n')
+        ? instruction.substring(instruction.indexOf('】\n') + 2).trim()
+        : instruction.trim();
+    final lower = cleanInput.toLowerCase();
+    final lastAssistantAskedSetting = recentMsgs.isNotEmpty &&
+        recentMsgs.lastWhere((m) => !m.isUser, orElse: () => ChatMessage(isUser: false, text: '')).text.contains('如果是要改称呼，直接写新称呼即可');
 
-    // 1) 识别直接改称呼指令（如截图顶部：「要改称呼，直接写新称呼即可」/「以后叫我皇上」）
-    final titleMatch = RegExp(r'(?:以后叫我|叫我|称呼我为|改称呼为|称呼改成)[:：\s「“"]*([^\s，。！？!?”」]{1,10})').firstMatch(instruction);
-    if (!isSideChat && titleMatch != null) {
-      final newTitle = titleMatch.group(1)!.trim();
+    // 0) 复刻截图 3：用户发送「帮我修改设定：」（尚未带具体新设定值）-> 引导回复称呼/语气/偏好/长期目标
+    if (!isSideChat &&
+        (cleanInput == '帮我修改设定' || cleanInput == '帮我修改设定：' || cleanInput == '帮我修改设定:' || cleanInput == '修改设定')) {
+      replyText = '可以修改。请告诉我具体要改哪一项，比如称呼、回复语气、偏好或长期目标；如果是要改称呼，直接写新称呼即可。';
+      suggestions = ['皇上', '以后叫我老板', '回复语气简洁干练一点'];
+    }
+    // 1) 识别直接改称呼指令（含「以后叫我皇上」以及承接上一轮「直接写新称呼即可」直接输入「皇上」）
+    else if (!isSideChat &&
+        (RegExp(r'(?:以后叫我|叫我|称呼我为|改称呼为|称呼改成)[:：\s「“"]*([^\s，。！？!?”」]{1,10})').hasMatch(cleanInput) ||
+            (lastAssistantAskedSetting &&
+                cleanInput.length <= 8 &&
+                !cleanInput.contains('语气') &&
+                !cleanInput.contains('目标') &&
+                !cleanInput.contains('偏好') &&
+                !cleanInput.contains('？') &&
+                !cleanInput.contains('?')))) {
+      final regMatch = RegExp(r'(?:以后叫我|叫我|称呼我为|改称呼为|称呼改成)[:：\s「“"]*([^\s，。！？!?”」]{1,10})').firstMatch(cleanInput);
+      final newTitle = (regMatch != null ? regMatch.group(1)! : cleanInput).trim();
       final exec = _executeToolOnState(
         state: state,
         toolName: 'update_memory_preference',
@@ -691,8 +764,96 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       actLabel = exec.actionLabel;
       actRoute = exec.actionRoute;
       taskSummary = exec.taskResultSummary;
-      replyText = '遵命，$newTitle！我已调用偏好记忆工具把你的专属称呼更新为「$newTitle」，接下来的主动推送、早晚间简报和多轮对话都会按新称呼来。';
-      suggestions = ['按每天 07:07 帮我建好英语单词推送', '周末带妈妈吃饭帮我订位'];
+      replyText = '好的，$newTitle！我已把你的专属称呼修改为「$newTitle」，后续的主动推送、早晚间简报与对话都会按新称呼执行。';
+      suggestions = ['按每天 07:07 帮我建好英语单词推送', '去「猜你想要」看看新动态'];
+    }
+    // 1b) 响应「猜你想要」—— 🎁 帮我写句邀请文案（对齐截图 2 & 3）
+    else if (cleanInput.contains('邀请文案') || (instruction.contains('邀请好友获得更多额度') && cleanInput.contains('写'))) {
+      replyText = '微信好友私聊版\n'
+          '最近在用${state.agentName}App，会主动替我记事、打电话订位、在云电脑写表格和文档。用我的专属邀请码 ${state.userInviteCode} 注册，咱们都能领 2400 额度，日常帮忙安排提醒、整理文案特别省心，一起来试试吧！\n\n'
+          '朋友圈短句版\n'
+          '${state.agentName}App邀请你来体验，主动办事好用顺手，填邀请码 ${state.userInviteCode} 还有 2400 额度福利，期待和你一起用起来。';
+      suggestions = ['再写一版幽默风格的群聊文案', '帮我修改设定：'];
+    }
+    // 1c) 响应「猜你想要」—— 🤖 帮我写配置提示词（反重力上手：6步设置与汉化取舍）
+    else if (cleanInput.contains('配置提示词') || instruction.contains('反重力上手')) {
+      replyText = '$title，根据你收藏的《反重力上手：6步设置与汉化取舍》，为你整理好可直接粘贴的 **Global Rules 全局配置提示词**：\n\n'
+          '```markdown\n'
+          '# Global Agent Engineering Rules\n'
+          '1. 默认采用 Software Engineering 布局，优先开启 Orchestrator 多智能体编排以节省额度：复杂规划交由深度模型动脑，常规编码拆给轻量模型并发执行。\n'
+          '2. 代码变更前先运行静态检查，严禁安装非官方汉化补丁，保持官方更新通道安全。\n'
+          '3. 输出统一使用简洁中文 Markdown，附带可点击文件路径。\n'
+          '```';
+      suggestions = ['把这份全局规则存入资料库', '开启手机远程通知提醒'];
+    }
+    // 1d) 响应「猜你想要」—— 💡 你能帮我做什么
+    else if (cleanInput.contains('你能帮我做什么') || cleanInput.contains('能做什么')) {
+      replyText = '$title，在${state.agentName}里我会替你多想一步、主动把事办妥：\n\n'
+          '• **主动留意与定时推进**：早晚间简报、每日 07:07 单词推送、机票/金价后台盯盘；\n'
+          '• **「猜你想要」动态推荐**：结合聊过的内容与授权信息，主动整理你关心的展览、旅行与技术干货；\n'
+          '• **替你打电话与门禁把关**：预订餐厅包厢、核实商家营业时间，对外动作先走 Sentinel 门禁请你点头；\n'
+          '• **24h Linux 云电脑**：后台做商品对比表、写行业调研文档、生成网页小游戏。';
+      suggestions = ['多推荐些旅行攻略', '帮我打个电话预订周六餐厅', '@云电脑 帮我做个贪吃蛇小游戏'];
+    }
+    // 1e) 响应「猜你想要」—— 🧭 多推荐些旅行攻略 / 📍 说说想玩什么（真实回写「猜你想要」列表！）
+    else if (cleanInput.contains('旅行攻略') || cleanInput.contains('想玩什么') || cleanInput.contains('看展') || cleanInput.contains('市集')) {
+      final isTravel = cleanInput.contains('旅行');
+      final prefExec = _executeToolOnState(
+        state: state,
+        toolName: 'update_memory_preference',
+        args: {
+          'action': 'append_preference',
+          'value': isTravel ? '关注周末短途旅行攻略与避开人流路线' : '周末休闲偏好：$cleanInput',
+        },
+      );
+      final feedExec = _executeToolOnState(
+        state: state,
+        toolName: 'update_for_you_feed',
+        args: isTravel
+            ? {
+                'emoji': '🗺️',
+                'title': '江浙沪 2 天 1 晚避开人流慢旅行清单',
+                'body': '按你刚说的「多推荐旅行攻略」整理：松阳古村云海民宿、安吉深蓝计划矿坑咖啡、绍兴安昌古镇早茶船宴，高铁 2 小时直达。',
+                'cta_label': '生成两日详细行程地图',
+                'tags': ['高铁2h圈', '古村避世', '周末慢游'],
+              }
+            : {
+                'emoji': '🎨',
+                'title': '本周末上海西岸看展 + 复古手作市集精选',
+                'body': '结合你的周末逛展偏好挑了 3 处：西岸美术馆新媒体特展、洛克外滩源周末市集、安福路独立木工体验坊，顺路且好停车。',
+                'cta_label': '帮我排成周六下午顺路路线',
+                'tags': ['西岸看展', '外滩源市集', '手作体验'],
+              },
+      );
+      executedLogs.addAll([prefExec.log, feedExec.log]);
+      actLabel = feedExec.actionLabel;
+      actRoute = feedExec.actionRoute;
+      taskSummary = feedExec.taskResultSummary;
+      replyText = '$title，已经记住你的偏好，并实时为你更新了「猜你想要」信息流！新卡片《${isTravel ? "江浙沪 2 天 1 晚避开人流慢旅行清单" : "本周末上海西岸看展 + 复古手作市集精选"}》已置顶，点下方按钮可直接过去看。';
+      suggestions = ['帮我规划两套周末周边一日游路线，带行程地图', '每周五下午 16:00 定时给我推周末去处'];
+    }
+    // 1f) 响应「猜你想要」—— 📞 帮我打个电话（替你打电话沟通商家）
+    else if (cleanInput.contains('打个电话') || cleanInput.contains('打电话')) {
+      final hasMerchant = cleanInput.length > 8;
+      final callDraft = hasMerchant
+          ? '【AI 语音外呼话术预审】您好，我是${state.userPreferredTitle}的智能助理，想帮他确认/预订：$cleanInput。请问目前有空位及具体营业时间方便告知吗？（通话将录音并转写文字回传）'
+          : '【AI 语音外呼话术预审】您好，想咨询一下贵店本周末营业时间、是否需要提前排号，以及 4 人安静包厢是否可预订？（确认商家名称后即刻拨出）';
+      final exec = _executeToolOnState(
+        state: state,
+        toolName: 'create_sentinel_approval',
+        args: {
+          'title': '📞 代拨商家电话确认单（$cleanInput）',
+          'draft': callDraft,
+        },
+      );
+      executedLogs.add(exec.log);
+      actLabel = exec.actionLabel;
+      actRoute = exec.actionRoute;
+      taskSummary = exec.taskResultSummary;
+      replyText = hasMerchant
+          ? '$title，已为你拟好商家沟通话术并提交至 Sentinel 外呼门禁，你在「今日 → 待确认」点一下放行，我就替你拨过去并把商家答复整理发你。'
+          : '$title，没问题！你可以直接告诉我**商家名称**和**具体要求**（比如预订周六晚 6 点半 4 人位、免辣包厢，或询问几点停止入场），我已先备好外呼话术模板，确认后替你打电话沟通再把结果汇报给你。';
+      suggestions = ['帮我打个电话：问下福和慧周六晚18:30还有4人包厢吗', '去今日门禁查看外呼话术'];
     }
     // 2) 询问 Agent 模型输入输出架构（1:1 响应截图中「你的agent的模型的输入输出是什么」）
     else if (lower.contains('输入输出') || (lower.contains('agent') && (lower.contains('输入') || lower.contains('模型')))) {

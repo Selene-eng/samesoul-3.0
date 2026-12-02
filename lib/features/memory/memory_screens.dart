@@ -655,12 +655,44 @@ class _TodayAndWikiArchiveSubView extends StatelessWidget {
                 style: SamesoulText.body.copyWith(height: 1.62, color: const Color(0xFF374151)),
               ),
               const SizedBox(height: 6),
-              GestureDetector(
-                onTap: state.toggleExpandedPortrait,
-                child: Text(
-                  state.showExpandedPortrait ? '收起全文' : '...',
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: SamesoulColors.secondaryInk),
-                ),
+              Row(
+                children: [
+                  GestureDetector(
+                    onTap: state.toggleExpandedPortrait,
+                    child: Text(
+                      state.showExpandedPortrait ? '收起全文' : '...',
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: SamesoulColors.secondaryInk),
+                    ),
+                  ),
+                  const Spacer(),
+                  GestureDetector(
+                    onTap: () {
+                      state.prepareQuoteChatDraft(
+                        displayTitle: '# 我们的故事，从你的下一件事开始。 **我是${state.agentName}…',
+                        fullContext: state.wikiAbout,
+                        draftPrompt: '帮我修改设定：',
+                      );
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEEF4FF),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.chat_bubble_outline_rounded, size: 13.5, color: Color(0xFF0F6CF2)),
+                          SizedBox(width: 5),
+                          Text(
+                            '帮我修改设定',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF0F6CF2)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

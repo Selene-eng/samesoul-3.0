@@ -19,7 +19,9 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   final TextEditingController _dockInputCtrl = TextEditingController();
+  final FocusNode _dockFocusNode = FocusNode();
   bool _hasInputText = false;
+  int _lastSeenDraftRev = 0;
 
   @override
   void initState() {
@@ -35,6 +37,7 @@ class _MainShellState extends State<MainShell> {
   @override
   void dispose() {
     _dockInputCtrl.dispose();
+    _dockFocusNode.dispose();
     super.dispose();
   }
 
@@ -147,6 +150,18 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final state = SamesoulScope.of(context);
+    if (_lastSeenDraftRev != state.inputDraftRevision) {
+      _lastSeenDraftRev = state.inputDraftRevision;
+      final draft = state.pendingInputDraft ?? '';
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _dockInputCtrl.value = TextEditingValue(
+          text: draft,
+          selection: TextSelection.collapsed(offset: draft.length),
+        );
+        _dockFocusNode.requestFocus();
+      });
+    }
     final width = MediaQuery.sizeOf(context).width;
     final showDesktopSideRails = width >= 1080;
 
@@ -245,90 +260,159 @@ class _MainShellState extends State<MainShell> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // 上层常驻动态输入框（1:1 对齐豆包截图 1：左 📷 拍照 + 中「发消息或按住说话」 + 右 ((•)) 实时语音 & ⊕ 加号）
+                      // 上层常驻动态输入框（支持截图 3 引用卡片条 `| 🎁 邀请好友获得更多额度 ✕` + 左 📷 拍照 + 右 ((•)) 实时语音 & ⊕ 加号 & 皇家蓝 ↑ 发送）
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF3F5F9),
-                          borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+                        padding: EdgeInsets.fromLTRB(
+                          8,
+                          state.pendingChatQuote != null ? 8 : 3,
+                          8,
+                          3,
                         ),
-                        child: Row(
+                        decoration: BoxDecoration(
+                          color: state.pendingChatQuote != null ? Colors.white : const Color(0xFFF3F5F9),
+                          borderRadius: BorderRadius.circular(state.pendingChatQuote != null ? 20 : SamesoulRadius.pill),
+                          border: state.pendingChatQuote != null
+                              ? Border.all(color: const Color(0xFFE5E7EB))
+                              : null,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            InkWell(
-                              borderRadius: BorderRadius.circular(SamesoulRadius.pill),
-                              onTap: () {
-                                state.setTab(0);
-                                state.simulateMobileEntry('screenshot_todo');
-                                showSamesoulToast(context, '📷 已识图提取菜单/账单信息并自动核对家人忌口');
-                              },
-                              child: const Padding(
-                                padding: EdgeInsets.all(6),
-                                child: Icon(Icons.camera_alt_outlined, size: 21, color: Color(0xFF111111)),
-                              ),
-                            ),
-                            Expanded(
-                              child: TextField(
-                                controller: _dockInputCtrl,
-                                textInputAction: TextInputAction.send,
-                                onSubmitted: (_) => _submitDock(state),
-                                style: const TextStyle(fontSize: 14, color: SamesoulColors.ink),
-                                decoration: InputDecoration(
-                                  hintText: state.dockInputHint,
-                                  hintStyle: const TextStyle(fontSize: 14, color: SamesoulColors.mutedInk),
-                                  border: InputBorder.none,
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                                ),
-                              ),
-                            ),
-                            if (_hasInputText)
-                              GestureDetector(
-                                onTap: () => _submitDock(state),
-                                child: Container(
-                                  width: 28,
-                                  height: 28,
-                                  decoration: const BoxDecoration(
-                                    color: SamesoulColors.primary,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Icon(Icons.arrow_upward_rounded, size: 16, color: Colors.white),
-                                ),
-                              )
-                            else ...[
-                              InkWell(
-                                borderRadius: BorderRadius.circular(SamesoulRadius.pill),
-                                onTap: () {
-                                  state.simulateMobileEntry('voice_flash');
-                                  showSamesoulToast(context, '🎙 实时语音对话（${state.selectedVoiceName}）：5秒闪念已拆解待办');
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.all(4),
-                                  child: Container(
-                                    width: 24,
-                                    height: 24,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      border: Border.all(color: const Color(0xFF111111), width: 1.6),
+                            if (state.pendingChatQuote != null) ...[
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(6, 2, 4, 6),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 2.4,
+                                      height: 15,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFCBD5E1),
+                                        borderRadius: BorderRadius.circular(2),
+                                      ),
                                     ),
-                                    child: const Icon(Icons.graphic_eq_rounded, size: 14, color: Color(0xFF111111)),
+                                    const SizedBox(width: 8),
+                                    if (state.pendingChatQuote!.emoji != null) ...[
+                                      Text(
+                                        state.pendingChatQuote!.emoji!,
+                                        style: const TextStyle(fontSize: 15),
+                                      ),
+                                      const SizedBox(width: 5),
+                                    ],
+                                    Expanded(
+                                      child: Text(
+                                        state.pendingChatQuote!.displayTitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 13.2,
+                                          color: Color(0xFF64748B),
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    GestureDetector(
+                                      onTap: state.clearPendingChatQuote,
+                                      child: Container(
+                                        width: 22,
+                                        height: 22,
+                                        decoration: const BoxDecoration(
+                                          color: Color(0xFFF1F5F9),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(Icons.close_rounded, size: 14, color: Color(0xFF64748B)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Divider(height: 1, thickness: 0.7, color: Color(0xFFF1F5F9)),
+                              const SizedBox(height: 2),
+                            ],
+                            Row(
+                              children: [
+                                if (state.pendingChatQuote == null)
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+                                    onTap: () {
+                                      state.setTab(0);
+                                      state.simulateMobileEntry('screenshot_todo');
+                                      showSamesoulToast(context, '📷 已识图提取菜单/账单信息并自动核对家人忌口');
+                                    },
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(6),
+                                      child: Icon(Icons.camera_alt_outlined, size: 21, color: Color(0xFF111111)),
+                                    ),
+                                  )
+                                else
+                                  const SizedBox(width: 4),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _dockInputCtrl,
+                                    focusNode: _dockFocusNode,
+                                    textInputAction: TextInputAction.send,
+                                    onSubmitted: (_) => _submitDock(state),
+                                    style: const TextStyle(fontSize: 14.5, color: SamesoulColors.ink),
+                                    decoration: InputDecoration(
+                                      hintText: state.dockInputHint,
+                                      hintStyle: const TextStyle(fontSize: 14, color: SamesoulColors.mutedInk),
+                                      border: InputBorder.none,
+                                      isDense: true,
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                                    ),
                                   ),
                                 ),
-                              ),
-                              InkWell(
-                                borderRadius: BorderRadius.circular(SamesoulRadius.pill),
-                                onTap: () => _openPlusFeedSheet(context, state),
-                                child: const Padding(
-                                  padding: EdgeInsets.all(4),
-                                  child: Icon(Icons.add_circle_outline_rounded, size: 24, color: Color(0xFF111111)),
-                                ),
-                              ),
-                            ],
+                                if (_hasInputText)
+                                  GestureDetector(
+                                    onTap: () => _submitDock(state),
+                                    child: Container(
+                                      width: 30,
+                                      height: 30,
+                                      decoration: const BoxDecoration(
+                                        color: Color(0xFF0F6CF2),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(Icons.arrow_upward_rounded, size: 17, color: Colors.white),
+                                    ),
+                                  )
+                                else ...[
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+                                    onTap: () {
+                                      state.simulateMobileEntry('voice_flash');
+                                      showSamesoulToast(context, '🎙 实时语音对话（${state.selectedVoiceName}）：5秒闪念已拆解待办');
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(4),
+                                      child: Container(
+                                        width: 24,
+                                        height: 24,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          border: Border.all(color: const Color(0xFF111111), width: 1.6),
+                                        ),
+                                        child: const Icon(Icons.graphic_eq_rounded, size: 14, color: Color(0xFF111111)),
+                                      ),
+                                    ),
+                                  ),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(SamesoulRadius.pill),
+                                    onTap: () => _openPlusFeedSheet(context, state),
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(4),
+                                      child: Icon(Icons.add_circle_outline_rounded, size: 24, color: Color(0xFF111111)),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ],
                         ),
                       ),
                       const SizedBox(height: 6),
 
-                      // 下层 5 栏主导航（聊天 · 今日 · 任务 · 记忆 · 小同）
+                      // 下层 5 栏主导航（聊天 · 发现/今日 · 任务 · 记忆 · 小同）
                       Row(
                         children: [
                           _DockTabItem(
@@ -339,9 +423,9 @@ class _MainShellState extends State<MainShell> {
                             onTap: () => state.setTab(0),
                           ),
                           _DockTabItem(
-                            label: '今日',
-                            icon: Icons.calendar_today_outlined,
-                            activeIcon: Icons.calendar_today_rounded,
+                            label: state.todayPrimaryView == 0 ? '推荐' : '今日',
+                            icon: Icons.article_outlined,
+                            activeIcon: Icons.article_rounded,
                             selected: state.activeTab == 1,
                             showBlueDot: !state.briefDone || state.pendingApprovalCount > 0,
                             onTap: () => state.setTab(1),

@@ -194,6 +194,17 @@ class SamesoulMuseDrawer extends StatelessWidget {
                     },
                   ),
                   _DrawerNavItem(
+                    icon: Icons.explore_outlined,
+                    activeIcon: Icons.explore_rounded,
+                    label: '猜你想要',
+                    selected: state.activeTab == 1 && state.todayPrimaryView == 0,
+                    onTap: () {
+                      Navigator.pop(context);
+                      state.setTodayPrimaryView(0);
+                      state.setTab(1);
+                    },
+                  ),
+                  _DrawerNavItem(
                     icon: Icons.newspaper_outlined,
                     activeIcon: Icons.newspaper_rounded,
                     label: '动态',

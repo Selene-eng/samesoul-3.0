@@ -3,6 +3,7 @@ import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
 import '../chat/agent_trace_and_gateway_screen.dart';
+import '../chat/doubao_for_you_feed.dart';
 import '../chat/doubao_rich_outputs.dart';
 import 'family_and_mall_screens.dart';
 import 'muse_settings_screens.dart';
@@ -397,6 +398,12 @@ class MeTab extends StatelessWidget {
           const SamesoulSectionLabel('外观 · 声音 · 记忆导入与系统设置'),
           SamesoulGroupedList(
             children: [
+              SamesoulRow(
+                leading: const Icon(Icons.card_giftcard_rounded, color: Color(0xFFF59E0B)),
+                title: '邀请好友获得更多额度',
+                subtitle: '邀请 1 位好友得 2400 额度 · 我的邀请码 ${state.userInviteCode}',
+                onTap: () => showInviteFriendsBonusSheet(context, state),
+              ),
               SamesoulRow(
                 leading: const Icon(Icons.hub_outlined, color: Color(0xFF0F6CF2)),
                 title: 'Agent 模型与输入输出引擎',
@@ -3422,6 +3429,12 @@ class _FullSettingsScreenState extends State<FullSettingsScreen> {
           // 2. 设备 / 连接应用 / 技能 / 连接聊天工具分组（对齐截图 125716 上半部分！）
           SamesoulGroupedList(
             children: [
+              SamesoulRow(
+                leading: const Icon(Icons.card_giftcard_rounded, color: Color(0xFFF59E0B)),
+                title: '邀请好友获得更多额度',
+                subtitle: '邀请 1 位好友得 2400 额度 · 我的邀请码 ${state.userInviteCode}',
+                onTap: () => showInviteFriendsBonusSheet(context, state),
+              ),
               SamesoulRow(
                 leading: const Icon(Icons.hub_outlined, color: Color(0xFF0F6CF2)),
                 title: 'Agent 模型与输入输出引擎',

@@ -7,6 +7,7 @@ import '../me/me_screens.dart';
 import '../work/work_screens.dart';
 import 'agent_trace_and_gateway_screen.dart';
 import 'briefing_edit_screen.dart';
+import 'doubao_for_you_feed.dart';
 import 'doubao_rich_outputs.dart';
 import 'muse_feed_and_drawer.dart';
 
@@ -38,8 +39,12 @@ class _ChatHomeTabState extends State<ChatHomeTab> {
 
   void _handleRoute(BuildContext context, SamesoulAppState state, String route) {
     switch (route) {
+      case 'for_you_feed':
+        state.setTodayPrimaryView(0);
+        state.setTab(1);
       case 'today_approval':
       case 'work_today':
+        state.setTodayPrimaryView(1);
         state.setTab(1);
       case 'task_sandbox':
       case 'work_tasks':
@@ -220,6 +225,12 @@ class TodayHubTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = SamesoulScope.of(context);
+    if (state.todayPrimaryView == 0) {
+      return DoubaoForYouFeedView(
+        onSwitchToBriefing: () => state.setTodayPrimaryView(1),
+      );
+    }
+
     final isEvening = state.briefPeriod == 'evening';
 
     return SafeArea(
@@ -229,13 +240,33 @@ class TodayHubTab extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('今日', style: SamesoulText.heroTitle),
-                    SizedBox(height: 2),
-                    Text('12月2日 星期三 · 上海晴空', style: SamesoulText.rowSubtitle),
+                    Row(
+                      children: [
+                        const Text('今日', style: SamesoulText.heroTitle),
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: () => state.setTodayPrimaryView(0),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: const Text(
+                              '✨ 猜你想要 ›',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF0F6CF2)),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    const Text('12月2日 星期三 · 上海晴空', style: SamesoulText.rowSubtitle),
                   ],
                 ),
               ),
@@ -743,25 +774,72 @@ class ChatBubbleItem extends StatelessWidget {
           ),
         Align(
           alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.86),
-            child: Container(
-              padding: EdgeInsets.symmetric(horizontal: 15, vertical: isUser ? 10.5 : 13),
-              decoration: BoxDecoration(
-                color: isUser ? userBg : SamesoulColors.solidSurface.withValues(alpha: 0.95),
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(isUser ? 20 : 18),
-                  topRight: Radius.circular(isUser ? 20 : 18),
-                  bottomLeft: const Radius.circular(20),
-                  bottomRight: Radius.circular(isUser ? 6 : 20),
+          child: GestureDetector(
+            onLongPress: isUser
+                ? null
+                : () {
+                    final preview = msg.text.replaceAll('\n', ' ').trim();
+                    state.prepareQuoteChatDraft(
+                      displayTitle: preview.length > 26 ? '${preview.substring(0, 26)}…' : preview,
+                      fullContext: msg.text,
+                      draftPrompt: '',
+                    );
+                    showSamesoulToast(context, '已引用该消息，可在输入框继续追问');
+                  },
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.86),
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: 15, vertical: isUser ? 10.5 : 13),
+                decoration: BoxDecoration(
+                  color: isUser ? userBg : SamesoulColors.solidSurface.withValues(alpha: 0.95),
+                  borderRadius: BorderRadius.only(
+                    topLeft: Radius.circular(isUser ? 20 : 18),
+                    topRight: Radius.circular(isUser ? 20 : 18),
+                    bottomLeft: const Radius.circular(20),
+                    bottomRight: Radius.circular(isUser ? 6 : 20),
+                  ),
+                  border: isUser ? null : Border.all(color: Colors.white.withValues(alpha: 0.9)),
+                  boxShadow: SamesoulShadow.card,
                 ),
-                border: isUser ? null : Border.all(color: Colors.white.withValues(alpha: 0.9)),
-                boxShadow: SamesoulShadow.card,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1:1 复刻截图顶部的「✦ 主动推送」灰字星芒标识
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 1:1 复刻截图 3：蓝底用户气泡顶部的半透明竖线引用条（| # 我们的故事，从你的下一件事开始…）
+                    if (msg.quotedText != null && msg.quotedText!.isNotEmpty) ...[
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 2.2,
+                            height: 14,
+                            decoration: BoxDecoration(
+                              color: isLightTextOnUser
+                                  ? Colors.white.withValues(alpha: 0.56)
+                                  : const Color(0xFF94A3B8),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Flexible(
+                            child: Text(
+                              '${msg.quotedEmoji != null ? "${msg.quotedEmoji} " : ""}${msg.quotedText!}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.8,
+                                fontWeight: FontWeight.w500,
+                                color: isLightTextOnUser
+                                    ? Colors.white.withValues(alpha: 0.78)
+                                    : const Color(0xFF64748B),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                    ],
+
+                    // 1:1 复刻截图顶部的「✦ 主动推送」灰字星芒标识
                   if (msg.isProactivePush) ...[
                     const Row(
                       mainAxisSize: MainAxisSize.min,
@@ -949,6 +1027,7 @@ class ChatBubbleItem extends StatelessWidget {
                   ],
                 ],
               ),
+            ),
             ),
           ),
         ),
