@@ -221,10 +221,11 @@ class AgentModelGatewayScreen extends ConsumerStatefulWidget {
 
 class _AgentModelGatewayScreenState extends ConsumerState<AgentModelGatewayScreen> {
   static const List<(String label, String baseUrl, String defaultModel)> _presets = [
-    ('豆包 · 火山方舟 (OpenAI兼容)', 'https://ark.cn-beijing.volces.com/api/v3/chat/completions', 'doubao-1-5-pro-32k-250115'),
-    ('DeepSeek 官方 API', 'https://api.deepseek.com/chat/completions', 'deepseek-chat'),
-    ('OpenAI 官方 / 代理网关', 'https://api.openai.com/v1/chat/completions', 'gpt-4o-mini'),
-    ('Google Gemini (OpenAI兼容)', 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', 'gemini-2.5-flash'),
+    ('Samesoul 智能路由 (沿用 djh2)', '', 'auto'),
+    ('Moonshot · Kimi-K3.1-Pro', 'https://api.moonshot.cn/v1/chat/completions', 'kimi-k3.1-pro'),
+    ('阿里云百炼 · 千问4-Max', 'https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1/chat/completions', 'qwen4-max'),
+    ('阿里云百炼 · DeepSeek-V4.1-Flash', 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', 'deepseek-v4.1-flash'),
+    ('火山方舟 · Doubao-Seed-Evolving', 'https://ark.cn-beijing.volces.com/api/v3/chat/completions', 'doubao-seed-evolving'),
   ];
 
   late String _selectedPreset;

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 import re
 from typing import Any
 import httpx
+from app.core.config import settings
 
 _WEEKDAYS_ZH = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
@@ -196,17 +197,160 @@ def _build_advice(t_min: float, t_max: float, humidity: int, rainy: bool, rain_p
     return f"{umbrella}{cloth}{feel}"
 
 
+def _try_fetch_qweather_report(
+    city: str,
+    day_offset: int,
+    day_label: str,
+    date_str: str,
+    lead_bubble: str,
+) -> dict[str, Any] | None:
+    """
+    沿用 samesoul-djh2 商业版和风天气通道 (QWEATHER_API_HOST / QWEATHER_API_KEY)：
+    国内骨干直连 (trust_env=False)，返回精准实况 + 3 日预报 + 实时空气质量 AQI。
+    """
+    api_key = settings.qweather_api_key.strip()
+    api_host = settings.qweather_api_host.strip().rstrip("/")
+    if not api_key or not api_host:
+        return None
+    base_url = api_host if api_host.startswith(("http://", "https://")) else f"https://{api_host}"
+    geo_path = "/geo/v2/city/lookup" if "qweatherapi.com" in base_url else "/v2/city/lookup"
+
+    def _qw_get(path: str, params: dict[str, Any]) -> dict[str, Any] | None:
+        url = f"{base_url}{path}"
+        for trust_env_flag in (False, True):
+            try:
+                with httpx.Client(
+                    timeout=5.5,
+                    trust_env=trust_env_flag,
+                    headers={"Connection": "close"},
+                ) as client:
+                    r = client.get(url, params=params)
+                    if r.status_code == 200:
+                        js = r.json()
+                        if js.get("code") == "200":
+                            return js
+            except Exception:
+                continue
+        return None
+
+    try:
+        loc_param: str | None = None
+        resolved_city = city
+        if city in _CITY_COORDS:
+            lat, lon, _ = _CITY_COORDS[city]
+            loc_param = f"{lon:.2f},{lat:.2f}"
+        else:
+            g_json = _qw_get(geo_path, {"location": city, "number": 1, "key": api_key, "lang": "zh"})
+            locs = (g_json or {}).get("location") or []
+            if locs:
+                loc_param = str(locs[0].get("id") or f"{locs[0]['lon']},{locs[0]['lat']}")
+                resolved_city = str(locs[0].get("name") or city)
+        if not loc_param:
+            return None
+
+        now_data = _qw_get("/v7/weather/now", {"location": loc_param, "key": api_key, "lang": "zh"})
+        daily_data = _qw_get("/v7/weather/3d", {"location": loc_param, "key": api_key, "lang": "zh"})
+        if not now_data or not daily_data:
+            return None
+
+        now_obj = now_data.get("now") or {}
+        dailies = daily_data.get("daily") or []
+        if not dailies:
+            return None
+        idx = min(day_offset, len(dailies) - 1)
+        d_obj = dailies[idx]
+
+        t_min = float(d_obj.get("tempMin", 15))
+        t_max = float(d_obj.get("tempMax", 22))
+        cur_temp = float(now_obj.get("temp", (t_min + t_max) / 2))
+        humidity = int(float(now_obj.get("humidity", d_obj.get("humidity", 60))))
+        day_text = str(d_obj.get("textDay") or now_obj.get("text") or "多云")
+        night_text = str(d_obj.get("textNight") or day_text)
+        cur_text = str(now_obj.get("text") or day_text)
+        wind_dir = str(now_obj.get("windDir") or d_obj.get("windDirDay") or "")
+        wind_scale = str(now_obj.get("windScale") or d_obj.get("windScaleDay") or "")
+
+        # 可选空气质量 AQI（仅当天查询附加）
+        aqi_snippet = ""
+        aqi_val: str | None = None
+        aqi_cat: str | None = None
+        if day_offset == 0:
+            air_json = _qw_get("/v7/air/now", {"location": loc_param, "key": api_key, "lang": "zh"})
+            if air_json and air_json.get("now"):
+                aqi_val = str(air_json["now"].get("aqi") or "")
+                aqi_cat = str(air_json["now"].get("category") or "")
+                if aqi_val and aqi_cat:
+                    aqi_snippet = f"空气质量{aqi_cat}（AQI {aqi_val}），"
+
+        lo_int = round(t_min)
+        hi_int = round(t_max)
+        if lo_int == hi_int:
+            hi_int += 1
+
+        main_cond = cur_text if day_offset == 0 else day_text
+        hum_desc = "湿度较高，" if humidity >= 72 else ("空气偏干，" if humidity <= 40 else "湿度适中，")
+        wind_part = f"（{wind_dir}{wind_scale}级）" if (wind_dir and wind_scale) else ""
+        if day_offset == 0:
+            trend_desc = (
+                f"当前实况 {round(cur_temp)}°C{wind_part}，白天{day_text}、夜间转{night_text}，{aqi_snippet}"
+                if night_text != day_text
+                else f"当前实况 {round(cur_temp)}°C{wind_part}，晚间维持{night_text}，{aqi_snippet}"
+            )
+        else:
+            trend_desc = (
+                f"白天{day_text}，夜间转{night_text}。"
+                if night_text != day_text
+                else f"全天以{day_text}为主，天气平稳。"
+            )
+
+        rainy_any = any(k in (day_text + night_text + cur_text) for k in ("雨", "雪", "雷"))
+        advice = _build_advice(t_min, t_max, humidity, rainy_any, 65 if rainy_any else 15)
+        summary = (
+            f"{resolved_city}{day_label}（{date_str}）以{main_cond}为主，"
+            f"气温约{lo_int}–{hi_int}°C，{hum_desc}{trend_desc}{advice}"
+        ).replace("，。", "。")
+        return {
+            "ok": True,
+            "provider_label": "和风天气 QWeather",
+            "city": resolved_city,
+            "day_label": day_label,
+            "date_str": date_str,
+            "lead_bubble": f"我来查一下{resolved_city}{day_label}的天气。",
+            "summary_text": summary,
+            "sources": ["和风天气", "天气网"],
+            "raw_facts": {
+                "current_temp_c": round(cur_temp, 1),
+                "min_temp_c": lo_int,
+                "max_temp_c": hi_int,
+                "humidity_pct": humidity,
+                "condition": main_cond,
+                "day_text": day_text,
+                "night_text": night_text,
+                "wind": f"{wind_dir}{wind_scale}级" if wind_dir else "",
+                "aqi": aqi_val,
+                "aqi_category": aqi_cat,
+            },
+        }
+    except Exception:
+        return None
+
+
 def fetch_live_weather_report(
     user_text: str,
     history_msgs: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
-    通过 Open-Meteo 免费全球实时气象接口拉取真实天气，生成与参考图 1:1 对齐的双气泡文案与信源标签。
+    优先通过 samesoul-djh2 已配置的商用和风天气 QWeather 专线拉取实况与空气质量，
+    海外/失败时自动无缝降级至 Open-Meteo 全球实时气象接口。
     """
     city, day_offset, day_label = extract_weather_target(user_text, history_msgs)
     target_dt = datetime.now() + timedelta(days=day_offset)
     date_str = f"{target_dt.month}月{target_dt.day}日，{_WEEKDAYS_ZH[target_dt.weekday()]}"
     lead_bubble = f"我来查一下{city}{day_label}的天气。"
+
+    qweather_res = _try_fetch_qweather_report(city, day_offset, day_label, date_str, lead_bubble)
+    if qweather_res is not None:
+        return qweather_res
 
     lat: float | None = None
     lon: float | None = None

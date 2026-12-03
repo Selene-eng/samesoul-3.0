@@ -57,5 +57,10 @@ def health_check() -> dict[str, str]:
     return {
         "status": "healthy",
         "service": settings.app_name,
-        "engine": f"FastAPI + LangGraph + {settings.llm_model} + {settings.seedance_model}",
+        "engine": (
+            f"FastAPI + LangGraph + djh2-router({settings.samesoul_strong_model}) "
+            f"+ {settings.samesoul_image_gen_model} + {settings.seedance_model}"
+        ),
+        "weather_provider": "QWeather" if settings.qweather_api_key else "Open-Meteo",
+        "search_provider": "Bocha" if settings.bocha_api_key else "disabled",
     }

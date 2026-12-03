@@ -18,6 +18,13 @@ from app.schemas.api_schemas import (
     GeneratedMediaSchema,
     ToolCallLogSchema,
 )
+from app.services.djh2_model_router import (
+    build_candidate_specs,
+    complete_djh2_llm,
+    needs_realtime_web_search,
+    search_bocha_web,
+    stream_djh2_llm_tokens,
+)
 from app.services.live_weather import fetch_live_weather_report, is_weather_query
 from app.services.memory_rag import load_active_preference_memory, retrieve_scope_locked_context
 
@@ -45,7 +52,7 @@ class AgentGraphState(TypedDict, total=False):
 
     # 推理与工具调用中间态
     engine_mode: str
-    defer_live_ollama_stream: bool
+    defer_live_stream_mode: str | None
     planned_tool_calls: list[dict[str, Any]]
     draft_reply: str
     lead_bubble: str | None
@@ -208,15 +215,16 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
             for m in history_msgs
         ]
         injected_tools = [
-            "query_live_weather（全球城市实时气象与逐时降雨预报 · Open-Meteo）",
+            "query_live_weather（全球城市实时气象与空气质量 · 和风天气 / Open-Meteo）",
+            "bocha_web_search（实时热点/新闻/金价/汇率联网检索 · Bocha）",
             *([] if state["is_side_chat"] else ["update_memory_preference（读写称呼与偏好 · 🔒 个人档案）"]),
             *([] if state["is_side_chat"] else ["update_for_you_feed（更新「猜你想要」推荐流）"]),
             "create_scheduled_task（定时推送与云端盯盘 · 🔒 任务与定时）",
             "create_sentinel_approval（对外动作预审 · 🔒 Sentinel 门禁）",
             "plan_multi_route_map（全国多地区行程地图与景点团购）",
             "run_cloud_pc_task（Linux 2vCPU/4GB 云电脑）",
-            "generate_image（AI 多风格图像生成 · 归档影音库）",
-            "generate_video（AI 动态短视频生成 · 归档影音库）",
+            "generate_image（Seedream 5.0 Pro 2K 高清生图 · 归档影音库）",
+            "generate_video（Seedance 2.5 有声短视频生成 · 归档影音库）",
         ]
         clean_q_ctx = state.get("quoted_context")
         if clean_q_ctx and "[LIVE_WEATHER_JSON]" in clean_q_ctx:
@@ -242,10 +250,17 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
             *history_msgs,
             {"role": "user", "content": clean_user},
         ]
-        active_model_label = state["llm_model"] if (state.get("llm_api_key") or "").strip() else settings.ollama_model
+        cand_specs = build_candidate_specs(
+            user_text=clean_user,
+            requested_model=state.get("llm_model"),
+            override_base_url=state.get("llm_base_url"),
+            override_api_key=state.get("llm_api_key"),
+        )
+        active_model_label = cand_specs[0].model_id if cand_specs else settings.ollama_model
         payload_preview = json.dumps(
             {
                 "model": active_model_label,
+                "candidate_pool": [c.model_id for c in cand_specs[:4]],
                 "thread_id": state["session_id"],
                 "checkpointer": ckpt_backend_name,
                 "messages": openai_messages,
@@ -263,7 +278,7 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
             "openai_messages": openai_messages,
             "openai_tools": openai_tools,
             "payload_preview": payload_preview,
-            "defer_live_ollama_stream": False,
+            "defer_live_stream_mode": None,
             "lead_bubble": None,
             "source_badges": [],
             "tool_logs_raw": [],
@@ -284,7 +299,7 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
             clean = clean.split("】\n", 1)[1].strip()
         history_msgs = state.get("history_messages", [])
 
-        # 1) 实时天气检索优先（1:1 复刻「我来查一下XX今天的天气。」+ 真实温度降雨穿衣建议 + 灰底信源标签）
+        # 1) 实时天气检索优先（和风天气 QWeather 商用通道优先，自动降级 Open-Meteo）
         if is_weather_query(clean, history_msgs):
             rep = _parse_client_weather_or_fetch(clean, state.get("quoted_context"), history_msgs)
             weather_reply = rep["summary_text"]
@@ -295,23 +310,30 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
                     state.get("recalled_context", []),
                     extra_live_facts=f"{rep['summary_text']}（详细实况：{json.dumps(rep.get('raw_facts', {}), ensure_ascii=False)}）",
                 )
-                nuanced = _call_ollama_sync(
-                    [
-                        {"role": "system", "content": sys_w},
-                        *history_msgs[-4:],
-                        {"role": "user", "content": clean},
-                    ]
+                nuanced_msgs = [
+                    {"role": "system", "content": sys_w},
+                    *history_msgs[-4:],
+                    {"role": "user", "content": clean},
+                ]
+                cloud_w = complete_djh2_llm(
+                    user_text=clean,
+                    messages=nuanced_msgs,
+                    requested_model=state.get("llm_model"),
+                    override_base_url=state.get("llm_base_url"),
+                    override_api_key=state.get("llm_api_key"),
                 )
+                nuanced = (cloud_w or {}).get("content") or _call_ollama_sync(nuanced_msgs)
                 if nuanced:
                     weather_reply = nuanced
+            provider_lbl = rep.get("provider_label") or "和风天气 / Open-Meteo"
             return {
-                "engine_mode": "LangGraph + 实时气象检索 (Open-Meteo)",
+                "engine_mode": f"LangGraph + 实时气象检索 ({provider_lbl})",
                 "planned_tool_calls": [
                     {"name": "query_live_weather", "args": {"city": rep["city"], "summary": rep["summary_text"]}}
                 ],
                 "lead_bubble": rep.get("lead_bubble"),
                 "draft_reply": weather_reply,
-                "source_badges": list(rep.get("sources") or ["天气二四网", "天气网"]),
+                "source_badges": list(rep.get("sources") or ["和风天气", "天气网"]),
                 "suggestions": [],
             }
 
@@ -329,65 +351,75 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
         if det is not None:
             return det
 
-        # 3) 云端大模型（若配置了 LLM_API_KEY 或 ARK_API_KEY，自动关闭慢思考以实现毫秒级首响）
-        api_key = (state.get("llm_api_key") or settings.ark_api_key or "").strip()
-        if api_key:
-            try:
-                req_json: dict[str, Any] = {
-                    "model": state["llm_model"],
-                    "messages": state["openai_messages"],
-                    "tools": state["openai_tools"],
-                    "tool_choice": "auto",
-                    "temperature": 0.5,
-                }
-                is_volc = "volces.com" in state["llm_base_url"]
-                if is_volc:
-                    req_json["thinking"] = {"type": "disabled"}
-                with httpx.Client(timeout=26.0, trust_env=not is_volc) as client:
-                    resp = client.post(
-                        state["llm_base_url"],
-                        headers={
-                            "Content-Type": "application/json",
-                            "Authorization": f"Bearer {api_key}",
-                        },
-                        json=req_json,
-                    )
-                    resp.raise_for_status()
-                    data = resp.json()
-                    msg = data["choices"][0]["message"]
-                    raw_tcs = msg.get("tool_calls") or []
-                    planned: list[dict[str, Any]] = []
-                    for tc in raw_tcs:
-                        fn = tc.get("function", {})
-                        try:
-                            fn_args = json.loads(fn.get("arguments") or "{}")
-                        except json.JSONDecodeError:
-                            fn_args = {}
-                        planned.append({"name": fn.get("name", ""), "args": fn_args, "id": tc.get("id", "call_1")})
-                    return {
-                        "engine_mode": f"LangGraph + 云端实时模型 ({state['llm_model']})",
-                        "planned_tool_calls": planned,
-                        "draft_reply": _strip_think_tags(msg.get("content") or ""),
-                        "suggestions": [],
-                    }
-            except Exception:
-                pass
+        # 3) 沿用 samesoul-djh2 多供应商大模型路由池（Moonshot Kimi-K3.1-Pro + 百炼千问4-Max/DeepSeek-V4/GLM-5.3 + 方舟豆包）
+        active_msgs = list(state.get("openai_messages", []))
+        web_sources: list[str] = []
+        if needs_realtime_web_search(clean):
+            snippets, web_sources = search_bocha_web(clean)
+            if snippets:
+                active_msgs = [
+                    {
+                        "role": "system",
+                        "content": active_msgs[0]["content"]
+                        + f"\n【博查实时联网检索到的最新事实（请结合回答，简明准确）】\n{snippets}",
+                    },
+                    *active_msgs[1:],
+                ]
 
-        # 4) 本机真实大模型 Ollama (qwen3.8:latest)
-        if settings.ollama_enabled:
+        candidates = build_candidate_specs(
+            user_text=clean,
+            requested_model=state.get("llm_model"),
+            override_base_url=state.get("llm_base_url"),
+            override_api_key=state.get("llm_api_key"),
+        )
+        if candidates:
             if allow_defer_stream:
-                # 在 SSE 流式通道中延后到流式吐字阶段直接从 Ollama 实时逐 token 推送，首字延迟 < 0.5s
+                top_spec = candidates[0]
                 return {
-                    "engine_mode": f"LangGraph + 本地大模型 ({settings.ollama_model})",
-                    "defer_live_ollama_stream": True,
+                    "engine_mode": f"LangGraph + {top_spec.display_name} ({top_spec.provider_name})",
+                    "defer_live_stream_mode": "djh2",
+                    "openai_messages": active_msgs,
+                    "source_badges": web_sources,
                     "planned_tool_calls": [],
                     "draft_reply": "",
                     "suggestions": [],
                 }
-            ollama_reply = _call_ollama_sync(state.get("openai_messages", []))
+            res = complete_djh2_llm(
+                user_text=clean,
+                messages=active_msgs,
+                tools=state.get("openai_tools"),
+                requested_model=state.get("llm_model"),
+                override_base_url=state.get("llm_base_url"),
+                override_api_key=state.get("llm_api_key"),
+            )
+            if res is not None:
+                used_spec = res["spec"]
+                return {
+                    "engine_mode": f"LangGraph + {used_spec.display_name} ({used_spec.provider_name})",
+                    "openai_messages": active_msgs,
+                    "source_badges": web_sources,
+                    "planned_tool_calls": res.get("tool_calls") or [],
+                    "draft_reply": res.get("content") or "",
+                    "suggestions": [],
+                }
+
+        # 4) 本机真实大模型 Ollama (qwen3.8:latest) 终极兜底
+        if settings.ollama_enabled:
+            if allow_defer_stream:
+                return {
+                    "engine_mode": f"LangGraph + 本地大模型 ({settings.ollama_model})",
+                    "defer_live_stream_mode": "ollama",
+                    "openai_messages": active_msgs,
+                    "source_badges": web_sources,
+                    "planned_tool_calls": [],
+                    "draft_reply": "",
+                    "suggestions": [],
+                }
+            ollama_reply = _call_ollama_sync(active_msgs)
             if ollama_reply:
                 return {
                     "engine_mode": f"LangGraph + 本地大模型 ({settings.ollama_model})",
+                    "source_badges": web_sources,
                     "planned_tool_calls": [],
                     "draft_reply": ollama_reply,
                     "suggestions": [],
@@ -473,36 +505,26 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
         final_reply = (state.get("draft_reply") or "").strip()
 
         # 若非延后流式且仍为空，执行回退合成
-        if not state.get("defer_live_ollama_stream") and not final_reply:
-            api_key = (state.get("llm_api_key") or settings.ark_api_key or "").strip()
-            if logs and api_key:
-                try:
-                    tool_summary_text = "\n".join(f"- {lg.tool_name}: {lg.result_summary}" for lg in logs)
-                    followup_msgs = [
-                        *state.get("openai_messages", []),
-                        {
-                            "role": "system",
-                            "content": f"工具已执行完毕，结果如下：\n{tool_summary_text}\n请直接向用户汇报执行结果与关键结论。",
-                        },
-                    ]
-                    f_json: dict[str, Any] = {
-                        "model": state["llm_model"],
-                        "messages": followup_msgs,
-                        "temperature": 0.4,
-                    }
-                    is_volc = "volces.com" in state["llm_base_url"]
-                    if is_volc:
-                        f_json["thinking"] = {"type": "disabled"}
-                    with httpx.Client(timeout=24.0, trust_env=not is_volc) as client:
-                        r2 = client.post(
-                            state["llm_base_url"],
-                            headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-                            json=f_json,
-                        )
-                        r2.raise_for_status()
-                        final_reply = _strip_think_tags(r2.json()["choices"][0]["message"].get("content") or "")
-                except Exception:
-                    pass
+        defer_mode = state.get("defer_live_stream_mode")
+        if not defer_mode and not final_reply:
+            if logs:
+                tool_summary_text = "\n".join(f"- {lg.tool_name}: {lg.result_summary}" for lg in logs)
+                followup_msgs = [
+                    *state.get("openai_messages", []),
+                    {
+                        "role": "system",
+                        "content": f"工具已执行完毕，结果如下：\n{tool_summary_text}\n请直接向用户汇报执行结果与关键结论。",
+                    },
+                ]
+                res2 = complete_djh2_llm(
+                    user_text=state["user_text"],
+                    messages=followup_msgs,
+                    requested_model=state.get("llm_model"),
+                    override_base_url=state.get("llm_base_url"),
+                    override_api_key=state.get("llm_api_key"),
+                )
+                if res2 and res2.get("content"):
+                    final_reply = res2["content"]
             if not final_reply:
                 final_reply = (
                     f"{profile.preferred_title}，已为你执行完毕：" + "；".join(lg.result_summary for lg in logs)
@@ -526,7 +548,7 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
             state_deltas=state.get("state_deltas", {}),
         )
 
-        if not state.get("defer_live_ollama_stream"):
+        if not defer_mode:
             _persist_turn_records(db, profile, state, resp, trace)
 
         return {"final_response_raw": resp.model_dump()}
@@ -645,7 +667,7 @@ def stream_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> Iterato
     history_msgs: list[dict[str, Any]] = []
     recalled_ctx: list[str] = []
     injected_tools_list: list[str] = []
-    deferred_ollama = False
+    defer_mode: str | None = None
 
     for update in compiled.stream(init_state, config=cfg, stream_mode="updates"):
         for node_name, node_payload in update.items():
@@ -662,7 +684,9 @@ def stream_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> Iterato
                     ensure_ascii=False,
                 ) + "\n\n"
             elif node_name == "agent_reason":
-                deferred_ollama = bool(node_payload.get("defer_live_ollama_stream"))
+                defer_mode = node_payload.get("defer_live_stream_mode")
+                if node_payload.get("openai_messages"):
+                    openai_msgs = node_payload["openai_messages"]
                 lead = node_payload.get("lead_bubble")
                 if lead:
                     yield "event: lead_bubble\ndata: " + json.dumps({"text": lead}, ensure_ascii=False) + "\n\n"
@@ -679,28 +703,52 @@ def stream_samesoul_langgraph_turn(db: Session, req: ChatTurnRequest) -> Iterato
                     yield "event: tool\ndata: " + json.dumps(log_item, ensure_ascii=False) + "\n\n"
             elif node_name == "synthesize_4_outputs":
                 final_resp_dict = node_payload.get("final_response_raw")
-                if final_resp_dict and not deferred_ollama:
+                if final_resp_dict and not defer_mode:
                     reply_text = str(final_resp_dict.get("reply_text", ""))
                     for piece in _chunk_text_for_sse(reply_text, chunk_size=4):
                         yield "event: token\ndata: " + json.dumps({"delta": piece}, ensure_ascii=False) + "\n\n"
 
-    # 若命中本地 Ollama 实时流式推理，直接边生成边向前端推送 token！
-    if deferred_ollama and final_resp_dict is not None:
+    # 若命中云端 samesoul-djh2 多模型路由池或本地 Ollama 实时流式推理，边生成边向前端逐 token 推送！
+    if defer_mode and final_resp_dict is not None:
         chunks: list[str] = []
-        try:
-            for piece in _stream_ollama_tokens(openai_msgs):
-                chunks.append(piece)
-                yield "event: token\ndata: " + json.dumps({"delta": piece}, ensure_ascii=False) + "\n\n"
-        except Exception:
-            pass
+        clean_for_route = req.user_text.strip()
+        if clean_for_route.startswith("【引用卡片：") and "】\n" in clean_for_route:
+            clean_for_route = clean_for_route.split("】\n", 1)[1].strip()
+
+        if defer_mode == "djh2":
+            try:
+                used_spec, token_iter = stream_djh2_llm_tokens(
+                    user_text=clean_for_route,
+                    messages=openai_msgs,
+                    requested_model=init_state.get("llm_model"),
+                    override_base_url=init_state.get("llm_base_url"),
+                    override_api_key=init_state.get("llm_api_key"),
+                )
+                if used_spec is not None and isinstance(final_resp_dict.get("trace"), dict):
+                    final_resp_dict["trace"]["engine_mode"] = (
+                        f"LangGraph + {used_spec.display_name} ({used_spec.provider_name})"
+                    )
+                for piece in token_iter:
+                    chunks.append(piece)
+                    yield "event: token\ndata: " + json.dumps({"delta": piece}, ensure_ascii=False) + "\n\n"
+            except Exception:
+                pass
+
+        # 若云端全部暂不可用或指定 Ollama，无缝回退本机 Ollama 逐 token 吐字
+        if not chunks and settings.ollama_enabled:
+            try:
+                if isinstance(final_resp_dict.get("trace"), dict):
+                    final_resp_dict["trace"]["engine_mode"] = f"LangGraph + 本地大模型 ({settings.ollama_model})"
+                for piece in _stream_ollama_tokens(openai_msgs):
+                    chunks.append(piece)
+                    yield "event: token\ndata: " + json.dumps({"delta": piece}, ensure_ascii=False) + "\n\n"
+            except Exception:
+                pass
 
         streamed_reply = "".join(chunks).strip()
         if not streamed_reply:
-            clean = req.user_text.strip()
-            if clean.startswith("【引用卡片：") and "】\n" in clean:
-                clean = clean.split("】\n", 1)[1].strip()
             fb = plan_local_agent_turn(
-                clean_input=clean,
+                clean_input=clean_for_route,
                 quoted_title=req.quoted_title,
                 is_side_chat=req.is_side_chat,
                 history_msgs=history_msgs,

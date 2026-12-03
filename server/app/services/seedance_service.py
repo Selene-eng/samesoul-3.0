@@ -490,32 +490,50 @@ def apply_ark_webhook_payload(db: Session, payload: dict[str, Any]) -> bool:
 
 
 def generate_seedream_image(prompt: str, override_api_key: str | None = None) -> str | None:
-    """调用火山方舟 Seedream 接口生成真实高清图片并落盘至 `/media/images/`。"""
+    """
+    沿用 samesoul-djh2 ArkImageClient 规范调用火山方舟 Seedream 5.0 Pro 2K 生图并落盘至 `/media/images/`：
+    - 默认 `doubao-seedream-5-0-pro-260628`，自动降级 `doubao-seedream-5-0-flash-260915`
+    - 透明/抠图/无损场景自动切 `png`，其余走 `jpeg`；分辨率 `2K`
+    """
     api_key = (override_api_key or settings.media_image_api_key or settings.ark_api_key or "").strip()
     api_url = settings.media_image_api_url.strip()
     if not api_key or not api_url:
         return None
-    try:
-        with _ark_http_client(timeout=25.0) as client:
-            resp = client.post(
-                api_url,
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-                json={
-                    "model": settings.media_image_model,
-                    "prompt": prompt,
-                    "size": "1024x1024",
-                    "watermark": False,
-                },
-            )
-            if resp.status_code != 200:
-                return None
-            data = resp.json().get("data") or []
-            if not data:
-                return None
-            img_url = data[0].get("url")
-            if not img_url:
-                return None
-            fname = f"img_{int(time.time() * 1000)}.jpg"
-            return _download_to_media_store(str(img_url), "images", fname) or str(img_url)
-    except Exception:
-        return None
+
+    low_p = prompt.lower()
+    want_png = any(k in low_p for k in ("透明", "抠图", "去背景", "png", "无损"))
+    out_fmt = "png" if want_png else (settings.samesoul_image_gen_output_format or "jpeg")
+    ext = "png" if out_fmt == "png" else "jpg"
+    model_chain: list[str] = []
+    for m in (settings.samesoul_image_gen_model, settings.media_image_model, "doubao-seedream-5-0-flash-260915"):
+        if m and m not in model_chain:
+            model_chain.append(m)
+
+    for model_id in model_chain:
+        try:
+            with _ark_http_client(timeout=28.0) as client:
+                resp = client.post(
+                    api_url,
+                    headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+                    json={
+                        "model": model_id,
+                        "prompt": prompt,
+                        "size": settings.samesoul_image_gen_size or "2K",
+                        "response_format": "url",
+                        "output_format": out_fmt,
+                        "watermark": True,
+                    },
+                )
+                if resp.status_code != 200:
+                    continue
+                data = resp.json().get("data") or []
+                if not data:
+                    continue
+                img_url = data[0].get("url")
+                if not img_url:
+                    continue
+                fname = f"img_{int(time.time() * 1000)}.{ext}"
+                return _download_to_media_store(str(img_url), "images", fname) or str(img_url)
+        except Exception:
+            continue
+    return None
