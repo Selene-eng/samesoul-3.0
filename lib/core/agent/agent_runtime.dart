@@ -1,5 +1,7 @@
 import 'dart:convert';
+import '../network/samesoul_api_client.dart';
 import '../state/app_state.dart';
+import '../utils/live_weather_client.dart';
 import 'http_post_stub.dart'
     if (dart.library.js_interop) 'http_post_web.dart'
     if (dart.library.io) 'http_post_io.dart';
@@ -33,9 +35,13 @@ class AgentTurnTrace {
     required this.taskResultSummary,
     required this.followUpSuggestions,
     required this.assembledPayloadPreview,
+    this.checkpointId,
+    this.checkpointerBackend,
   });
 
   final String engineMode;
+  final String? checkpointId; // LangGraph 持久化状态图 Checkpoint ID
+  final String? checkpointerBackend; // PostgresSaver / SqliteSaver
   final String userInstruction; // 输入 1：用户指令
   final int historyTurnCount; // 输入 2：历史对话轮数
   final List<String> historyPreview;
@@ -57,6 +63,8 @@ class AgentTurnResult {
     this.actionLabel,
     this.actionRoute,
     this.generatedMedia,
+    this.leadBubbleText,
+    this.sourceBadges = const [],
     this.followUpBubbleText,
     this.userReactionEmoji,
   });
@@ -68,6 +76,8 @@ class AgentTurnResult {
   final String? actionLabel;
   final String? actionRoute;
   final GeneratedMediaItem? generatedMedia;
+  final String? leadBubbleText;
+  final List<String> sourceBadges;
   final String? followUpBubbleText;
   final String? userReactionEmoji;
 }
@@ -75,13 +85,43 @@ class AgentTurnResult {
 class SamesoulAgentRuntime {
   const SamesoulAgentRuntime._();
 
-  /// 核心入口：组装 5 维输入 → 执行真实云端大模型或端侧智能体 Tool Loop → 生成 4 维结构化输出
+  /// 核心入口：组装 5 维输入 → 执行真实后端 LangGraph / 云端大模型或端侧智能体 Tool Loop → 生成 4 维结构化输出
   static Future<AgentTurnResult> executeTurn({
     required SamesoulAppState state,
     required String userText,
     bool isSideChat = false,
+    void Function(String leadText)? onLeadBubble,
+    void Function(String stageLabel)? onStage,
+    void Function(String delta)? onTokenDelta,
   }) async {
     final instruction = userText.trim();
+
+    // ---------------- 0. 生产模式优先调用 Python FastAPI + LangGraph 后端（支持 SSE 逐字流式 + Ollama/云端模型 + Checkpoint） ----------------
+    if (state.backendEnabled && state.backendBaseUrl.trim().isNotEmpty) {
+      try {
+        final remote = state.sseStreamingEnabled
+            ? await SamesoulApiClient.streamRemoteTurn(
+                state: state,
+                userText: instruction,
+                isSideChat: isSideChat,
+                onLeadBubble: onLeadBubble,
+                onStage: onStage,
+                onTokenDelta: onTokenDelta,
+              )
+            : await SamesoulApiClient.executeRemoteTurn(
+                state: state,
+                userText: instruction,
+                isSideChat: isSideChat,
+              );
+        state.backendConnected = true;
+        state.lastCheckpointId = remote.trace.checkpointId;
+        state.checkpointerBackend = remote.trace.checkpointerBackend;
+        state.backendStatusLabel = '已连接 FastAPI + LangGraph (${state.sseStreamingEnabled ? "SSE流式" : "REST"})';
+        return remote;
+      } catch (_) {
+        state.backendConnected = false;
+      }
+    }
 
     // ---------------- 1. 组装「输入 2：历史对话」 ----------------
     final sourceHistory = isSideChat ? state.sideChatMessages : state.chatMessages;
@@ -152,6 +192,43 @@ class SamesoulAgentRuntime {
       'tool_choice': 'auto',
     };
     final payloadPreview = const JsonEncoder.withIndent('  ').convert(payloadMap);
+
+    // ---------------- 4.8. 实时气象检索直连（即使在纯静态 GitHub Pages / 手机端无后端环境下，也可实时拉取全球天气） ----------------
+    final rawCleanQuery = instruction.startsWith('【引用卡片：') && instruction.contains('】\n')
+        ? instruction.substring(instruction.indexOf('】\n') + 2).trim()
+        : instruction;
+    if (LiveWeatherClient.isWeatherQuery(rawCleanQuery, recentMsgs)) {
+      final (preCity, _, preDayLabel) = LiveWeatherClient.extractTarget(rawCleanQuery, recentMsgs);
+      final preLead = '我来查一下$preCity$preDayLabel的天气。';
+      onLeadBubble?.call(preLead);
+      final rep = await LiveWeatherClient.fetchWeatherReport(rawCleanQuery, recentMsgs);
+      final weatherLog = AgentToolCallLog(
+        toolName: 'query_live_weather',
+        argumentsJson: jsonEncode({'city': rep.city, 'day': rep.dayLabel}),
+        resultSummary: '已获取 ${rep.city} 实时气象与逐时预报',
+        scopeLock: '🔒 实时气象检索',
+      );
+      final wTrace = AgentTurnTrace(
+        engineMode: 'Samesoul 实时气象检索 (Open-Meteo)',
+        userInstruction: instruction,
+        historyTurnCount: historyPreview.length,
+        historyPreview: historyPreview,
+        injectedTools: injectedTools,
+        recalledContextItems: recalledContext,
+        activePreferenceMemory: preferenceMemory,
+        toolCalls: [weatherLog],
+        taskResultSummary: '已完成 ${rep.city} 天气查询',
+        followUpSuggestions: const [],
+        assembledPayloadPreview: payloadPreview,
+      );
+      return AgentTurnResult(
+        replyText: rep.summaryText,
+        tag: '实时天气查询完成',
+        trace: wTrace,
+        leadBubbleText: rep.leadBubble,
+        sourceBadges: rep.sources,
+      );
+    }
 
     // ---------------- 5. 若已配置真实大模型 API Key，优先走真实 HTTPS LLM + Tool Calling 闭环 ----------------
     if (state.llmApiKey.trim().isNotEmpty) {
@@ -985,8 +1062,77 @@ ${injectedTools.map((e) => '- $e').join('\n')}
         ((cleanInput.contains('图片') || cleanInput.contains('插画') || cleanInput.contains('画一') || cleanInput.contains('画只') || cleanInput.contains('换个小动物') || cleanInput.contains('配色')) &&
             (cleanInput.contains('生成') || cleanInput.contains('画') || cleanInput.contains('换') || cleanInput.contains('调整')));
 
-    // 0a) 1:1 复刻截图 1：先说「生成个图片」-> 结合偏好追问主题
-    if (isBareImageReq) {
+    // 0a) 1:1 复刻截图背景：对已生成视频追问「怎么没有人物」-> 直接改为有人物出镜版本
+    if (cleanInput.contains('没有人物') || cleanInput.contains('加个人物') || cleanInput.contains('加上人物') || cleanInput.contains('人物出镜')) {
+      final exec = _executeToolOnState(
+        state: state,
+        toolName: 'generate_video',
+        args: {'prompt': '大女主·人物出镜'},
+      );
+      executedLogs.add(exec.log);
+      actLabel = exec.actionLabel;
+      actRoute = exec.actionRoute;
+      taskSummary = exec.taskResultSummary;
+      genMedia = exec.generatedMedia;
+      replyText = '我来把视频改成有人物出镜。';
+      suggestions = [];
+    }
+    // 0a2) 《添加到对话》健康报告解读 / 饮食记录 / 快速状态记录 / 拍照与文件解析
+    else if (cleanInput.startsWith('【分析健康报告') || cleanInput.contains('健康报告') || cleanInput.contains('体检报告') || cleanInput.contains('尿酸') || cleanInput.contains('低密度脂蛋白')) {
+      if (!isSideChat) {
+        final exec = _executeToolOnState(
+          state: state,
+          toolName: 'update_memory_preference',
+          args: {'action': 'append_preference', 'value': '近期关注体检血脂/尿酸与维生素D指标调理'},
+        );
+        executedLogs.add(exec.log);
+      }
+      replyText = '$title，我已仔细读完这份健康报告，帮你把核心结论按轻重缓急拆清了：\n\n'
+          '• **需要留意的临界/偏高项**：\n'
+          '  1. **血脂 / 低密度脂蛋白 (LDL-C) 轻度偏高**：常见于久坐与外卖油脂偏多，先通过控油与快走干预；\n'
+          '  2. **血尿酸偏临界 / 维生素 D 偏低**：建议每日饮水 ≥1800ml，随餐补充维生素 D3。\n'
+          '• **正常稳健项**：空腹血糖与肝肾基础功能均在健康区间内。\n'
+          '• **报告已同步存入「资源库 · 文件」**，后续记录饮食时我会自动结合这份指标帮你把关。';
+      suggestions = [];
+    } else if (cleanInput.startsWith('【记录饮食') || cleanInput.startsWith('🥗') || cleanInput.startsWith('🍜') || cleanInput.startsWith('☕')) {
+      if (!isSideChat) {
+        final exec = _executeToolOnState(
+          state: state,
+          toolName: 'update_memory_preference',
+          args: {'action': 'append_preference', 'value': '饮食打卡：${cleanInput.length > 36 ? cleanInput.substring(0, 36) : cleanInput}'},
+        );
+        executedLogs.add(exec.log);
+      }
+      replyText = '$title，已完成这顿餐食的营养与热量估算并归档：\n\n'
+          '• **估算总热量**：约 **520 kcal**（负担适中）\n'
+          '• **三大营养素**：蛋白质约 **32g**（26%）· 复合碳水约 **54g**（44%）· 脂肪约 **16g**（30%）\n'
+          '• **小建议**：下一餐多补一份绿叶蔬菜与温水，今天营养结构很均衡！';
+      suggestions = [];
+    } else if (cleanInput.startsWith('快速记录：') || cleanInput.startsWith('⚖️') || cleanInput.startsWith('😊') || cleanInput.startsWith('💊') || cleanInput.startsWith('😴')) {
+      final cleanNote = cleanInput.replaceFirst('快速记录：', '').trim();
+      if (!isSideChat) {
+        final exec = _executeToolOnState(
+          state: state,
+          toolName: 'update_memory_preference',
+          args: {'action': 'append_preference', 'value': '健康状态记录：$cleanNote'},
+        );
+        executedLogs.add(exec.log);
+      }
+      replyText = '记下来啦，$title！已把「$cleanNote」同步进你的健康状态时间线，满一周我会结合睡眠与饮食变化给你一份趋势小结。';
+      suggestions = [];
+    } else if (cleanInput.startsWith('【拍照上传：') || cleanInput.startsWith('【上传图片：')) {
+      replyText = '$title，图片已收到并自动归档至「资源库 · 影音内容」！\n\n'
+          '• 如果是菜单、账单或日程截图，回一句「提取待办」我立刻拆好；\n'
+          '• 如果想按这张图改风格或生成动态短视频，直接告诉我怎么改就行。';
+      suggestions = [];
+    } else if (cleanInput.startsWith('【上传文件：')) {
+      replyText = '$title，文件已解析完毕并存入「资源库 · 文件」：\n\n'
+          '• 已建立全文检索索引，核心信息清晰完整；\n'
+          '• 需要我基于这份文件提炼 3 条执行摘要，还是整理成汇报草稿？直接吩咐即可。';
+      suggestions = [];
+    }
+    // 0a3) 1:1 复刻截图 1：先说「生成个图片」-> 结合偏好追问主题
+    else if (isBareImageReq) {
       replyText = '好嘞，画啥？还是${state.lastMediaStyleHint}，还是换个主题，给我一句话就行';
       suggestions = ['可爱风的', '大女主古装风', '江畔夜色人像', '赛博朋克未来都市'];
     }
@@ -1314,9 +1460,10 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       replyText = '记下了，$title！已通过记忆写入工具同步到《关于小周与人物页》与常驻偏好摘要，下一轮对话起立即按此执行。';
       suggestions = ['看看我对你的最新了解画像', '测试一下我的记忆召回'];
     }
-    // 10a) 差旅/旅行机票与酒店比价方案
-    else if ((cleanInput.contains('机票') || cleanInput.contains('酒店') || cleanInput.contains('出差') || cleanInput.contains('租车')) &&
-        (cleanInput.contains('比价') || cleanInput.contains('规划') || cleanInput.contains('方案') || cleanInput.contains('预订') || cleanInput.contains('旅行') || cleanInput.contains('出差') || cleanInput.contains('酒店'))) {
+    // 10a) 差旅/旅行机票与酒店比价大卡（短句如「订个票」「机票」走下方自然槽位确认，不强塞比价大表）
+    else if (cleanInput.length >= 6 &&
+        (cleanInput.contains('机票') || cleanInput.contains('酒店') || cleanInput.contains('出差') || cleanInput.contains('租车')) &&
+        (cleanInput.contains('比价') || cleanInput.contains('规划') || cleanInput.contains('方案') || cleanInput.contains('出差') || cleanInput.contains('酒店'))) {
       final exec = _executeToolOnState(
         state: state,
         toolName: 'run_cloud_pc_task',
@@ -1335,7 +1482,46 @@ ${injectedTools.map((e) => '- $e').join('\n')}
           '• **住宿避坑筛选**：剔除临街低层与装修异味差评，锁定评分 ≥4.8、带双层隔音与免费取消保护的高分酒店；\n'
           '• **下方已生成可切换航线的机票 + 酒店实时比价卡**，定下日期点一下即可送门禁锁底价：';
       suggestions = [];
-    } else if (cleanInput.contains('盯') || cleanInput.contains('监控') || cleanInput.contains('降价')) {
+    }
+    // 10b) 点子库高频场景（Gmail分诊 / 桥接自愈 / 水电账单 / 自动续费 / 储蓄 / 退差 / 口碑对比 / 礼物 / 睡眠健康 / 演出放票 / 安静餐厅）
+    else if (lower.contains('gmail') || cleanInput.contains('邮件') || cleanInput.contains('收件箱') || cleanInput.contains('分诊')) {
+      final exec = _executeToolOnState(
+        state: state,
+        toolName: 'create_scheduled_task',
+        args: {'title': '收件箱晨间分诊（静音营销订阅 · 仅提炼必回邮件）', 'schedule': '每天 08:30'},
+      );
+      executedLogs.add(exec.log);
+      actLabel = exec.actionLabel;
+      actRoute = exec.actionRoute;
+      replyText = '$urgePrefix$title，已完成首轮收件箱分诊规则配置并启动每日晨间自动归类：\n\n'
+          '• **自动静音折叠**：电商促销与系统群发归入静默文件夹，不再弹窗打断；\n'
+          '• **高优必回置顶**：客户询价、会议邀约与账单航旅变更提炼成 3 行摘要推到「今日」，并预拟回复草稿进门禁。';
+      suggestions = [];
+    } else if (cleanInput.contains('口碑') || cleanInput.contains('历史低价') || cleanInput.contains('对比报告')) {
+      final exec = _executeToolOnState(
+        state: state,
+        toolName: 'run_cloud_pc_task',
+        args: {'task_kind': 'comparison_table', 'topic': cleanInput},
+      );
+      executedLogs.add(exec.log);
+      richType = exec.richWidgetType;
+      replyText = '$urgePrefix$title，云电脑已剔除水军软文，结合长测口碑与 180 天历史底价生成结构化对比表：';
+      suggestions = [];
+    } else if (cleanInput.contains('水电') || cleanInput.contains('燃气') || cleanInput.contains('峰谷') || cleanInput.contains('续费') || cleanInput.contains('订阅') || cleanInput.contains('储蓄') || cleanInput.contains('退差') || cleanInput.contains('价保') || cleanInput.contains('演出') || cleanInput.contains('演唱会') || cleanInput.contains('航班') || cleanInput.contains('延误') || cleanInput.contains('熬夜') || cleanInput.contains('健康') || cleanInput.contains('散步') || cleanInput.contains('热量') || cleanInput.contains('桥接') || cleanInput.contains('自愈')) {
+      final exec = _executeToolOnState(
+        state: state,
+        toolName: 'create_scheduled_task',
+        args: {'title': cleanInput, 'schedule': '后台自动守护与定时提醒'},
+      );
+      executedLogs.add(exec.log);
+      actLabel = exec.actionLabel;
+      actRoute = exec.actionRoute;
+      replyText = '$urgePrefix$title，已直接为你落地执行「$cleanInput」并挂载后台自动守护：\n\n'
+          '• 平时正常状态保持静默绝不打扰，一旦触发关键阈值（如降价退差、续费到期前 72h、开票前 15 分钟或航班异动），第一时间通知你并附上可执行动作。';
+      suggestions = [];
+    }
+    // 10c) 盯盘 / 监控 / 降价
+    else if (cleanInput.contains('盯') || cleanInput.contains('监控') || cleanInput.contains('降价')) {
       final exec = _executeToolOnState(
         state: state,
         toolName: 'create_scheduled_task',
@@ -1347,7 +1533,9 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       taskSummary = exec.taskResultSummary;
       replyText = '$urgePrefix$title，已启动后台巡检：「$cleanInput」，合上手机也会持续运行，达标即发消息通知你。';
       suggestions = [];
-    } else if (!isSideChat &&
+    }
+    // 11) 明确待办指令才写入承诺账本；其余开放式提问直接给出实质建议，彻底告别复读机
+    else if (!isSideChat &&
         (cleanInput.contains('提醒我') ||
             cleanInput.contains('记一下') ||
             cleanInput.contains('待办') ||
@@ -1364,10 +1552,33 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       taskSummary = exec.taskResultSummary;
       replyText = '记牢了，$title！已将「$cleanInput」放入今日承诺账本跟进，到点前我会主动提醒你。';
       suggestions = [];
+    } else if (const {'订个票', '订票', '买票', '买张票', '帮我订票', '帮我订个票', '帮我买票'}.contains(cleanInput)) {
+      replyText = '可以订票。先确认票种：是机票、火车票、景区门票还是演出票？再告诉我出发地、目的地、日期和出行人数，我先帮你查可选班次和票价。';
+      suggestions = [];
+    } else if ((lastAssistantText.contains('先确认票种') || lastAssistantText.contains('订票')) &&
+        const {'机票', '飞机票', '火车票', '高铁', '高铁票', '动车票', '景区门票', '门票', '演出票'}.contains(cleanInput)) {
+      replyText = (cleanInput.contains('门') || cleanInput.contains('演出'))
+          ? '好的，订$cleanInput。告诉我你想去的景区或演出名称、游玩日期以及几位同行，我马上帮你查余票和团购折扣价。'
+          : '好的，订$cleanInput。请告诉我出发城市、目的城市、出发日期（单程还是往返）以及出行人数，我先帮你查可选班次和实时票价。';
+      suggestions = [];
+    } else if (cleanInput.contains('几点') || cleanInput.contains('星期几') || cleanInput.contains('周几') || cleanInput.contains('几号') || cleanInput.contains('今天日期')) {
+      final now = DateTime.now();
+      const wk = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
+      final hh = now.hour.toString().padLeft(2, '0');
+      final mm = now.minute.toString().padLeft(2, '0');
+      replyText = '现在是 ${now.year}年${now.month}月${now.day}日（${wk[now.weekday - 1]}）$hh:$mm。';
+      suggestions = [];
+    } else if (cleanInput.contains('吃什么') || cleanInput.contains('吃啥') || cleanInput.contains('午饭') || cleanInput.contains('晚饭') || cleanInput.contains('饿了')) {
+      replyText = '今天想吃清爽点还是热乎下饭的？清爽可以选潮汕鲜牛肉汤配时蔬或日式寿喜烧；想解馋可以选小炒黄牛肉或台州小海鲜。告诉我你在哪个商圈，我直接帮你筛附近不排队的好店。';
+      suggestions = [];
+    } else if (cleanInput.contains('你是谁') || cleanInput.contains('你叫什么') || cleanInput.contains('什么模型')) {
+      replyText = '我是你的个人 AI 助理「${state.agentName}」，平时查天气、查票比价、记账单、设提醒或者替你打电话订位，直接跟我说一声就行。';
+      suggestions = [];
+    } else if (const {'你好', '嗨', '在吗', '早', '早上好', '晚安', '哈哈', '谢谢', '辛苦了'}.contains(cleanInput)) {
+      replyText = '在呢，$title！有什么要查、要订或者想聊的直接发我。';
+      suggestions = [];
     } else {
-      replyText = '$urgePrefix$title，针对「$cleanInput」，我直接给你梳出最省心的落地建议：\n\n'
-          '• **核心判断**：先定清预算区间、时间窗口与必选偏好，避开次要干扰项；\n'
-          '• **立即可走的第一步**：需要全网比价、筛口碑或拉表格的直接交给我跑云电脑；涉及定时盯盘或致电商家的，告诉我时间节点我马上挂后台执行。';
+      replyText = '收到，$title。关于「$cleanInput」，你想先查实时信息、让我直接给具体方案，还是帮你定个提醒跟进？补充一句细节我马上处理。';
       suggestions = [];
     }
 

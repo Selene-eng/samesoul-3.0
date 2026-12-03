@@ -1,652 +1,18 @@
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../agent/agent_runtime.dart';
+import '../config/api_config.dart';
+import '../models/chat_models.dart';
+import '../models/me_models.dart';
+import '../models/memory_models.dart';
+import '../models/work_models.dart';
+import '../network/samesoul_api_client.dart';
 import '../theme/samesoul_theme.dart';
 import '../utils/picked_attachment.dart';
 
-class ChatQuoteAttachment {
-  const ChatQuoteAttachment({
-    required this.displayTitle,
-    required this.fullContext,
-    this.emoji,
-  });
-  final String? emoji;
-  final String displayTitle;
-  final String fullContext;
-}
-
-class ForYouFeedItem {
-  ForYouFeedItem({
-    required this.id,
-    required this.iconType,
-    required this.emoji,
-    required this.title,
-    required this.timeAgo,
-    required this.body,
-    required this.ctaLabel,
-    required this.ctaDraftPrompt,
-    this.inlineTags = const [],
-    this.illustrationPose,
-    this.feedbackState,
-  });
-
-  final String id;
-  final String iconType; // 'pin' | 'robot' | 'bulb' | 'compass' | 'phone' | 'gift' | 'travel'
-  final String emoji;
-  final String title;
-  final String timeAgo;
-  final String body;
-  final List<String> inlineTags;
-  final String? illustrationPose; // 'wave' | 'compass' | 'phone_ok' | 'gift' | null
-  final String ctaLabel;
-  final String ctaDraftPrompt;
-  String? feedbackState; // 'like' | 'dislike' | null
-}
-
-class GeneratedMediaItem {
-  const GeneratedMediaItem({
-    required this.id,
-    required this.isVideo,
-    required this.title,
-    required this.prompt,
-    required this.artPreset,
-    required this.createdTime,
-    this.durationSeconds = 6,
-    this.networkUrl,
-    this.memoryBytes,
-  });
-
-  final String id;
-  final bool isVideo; // false = 图片, true = 视频（带居中白色 ▶ 播放标，点击可播放）
-  final String title;
-  final String prompt;
-  final String artPreset; // 'cute_trio' | 'empress_heroine' | 'river_coat' | 'ancient_bridge_night' | 'vlog_soft' | 'vlog_sun' | 'beret_street' | 'family_festive' | 'cyber_city' | 'sunset_beach'
-  final String createdTime;
-  final int durationSeconds;
-  final String? networkUrl;
-  final Uint8List? memoryBytes;
-}
-
-class ChatFileCardAttachment {
-  const ChatFileCardAttachment({
-    required this.fileName,
-    required this.sizeLabel,
-    required this.extension,
-    this.contentPreview,
-    this.linkedMedia,
-    this.linkedDocId,
-  });
-
-  final String fileName;
-  final String sizeLabel;
-  final String extension;
-  final String? contentPreview;
-  final GeneratedMediaItem? linkedMedia;
-  final String? linkedDocId;
-}
-
-class ChatMessage {
-  ChatMessage({
-    required this.isUser,
-    required this.text,
-    this.tag,
-    this.actionLabel,
-    this.actionRoute,
-    this.richWidgetType,
-    this.isProactivePush = false,
-    this.feedbackState,
-    this.timeSeparator,
-    this.agentTrace,
-    this.isPendingThinking = false,
-    this.quotedText,
-    this.quotedEmoji,
-    this.reactionEmoji,
-    this.standaloneMedia,
-    this.fileAttachment,
-  });
-  final bool isUser;
-  String text;
-  String? tag;
-  String? actionLabel;
-  String? actionRoute;
-  String? richWidgetType; // 'doubao_route_map' | 'cloud_pc_table' | 'cloud_pc_gold_doc' | 'cloud_pc_snake_game'
-  final bool isProactivePush; // true = 渲染截图同款「✦ 主动推送」+ 👍 有用 / 👎 没用 反馈胶囊
-  String? feedbackState; // 'useful' | 'not_useful' | null
-  final String? timeSeparator; // 如 '11:25' 居中灰字时间条
-  AgentTurnTrace? agentTrace; // 挂载本轮 Agent 五维输入 + Tool Call + 四维输出完整链路
-  bool isPendingThinking;
-  final String? quotedText; // 1:1 复刻截图 3：蓝底气泡顶部引用条与输入框上方引用上下文
-  final String? quotedEmoji;
-  String? reactionEmoji; // 1:1 复刻生图/生视频截图：用户气泡右下角悬浮「👍」贴纸反馈
-  GeneratedMediaItem? standaloneMedia; // 独立圆角图片或带 ▶ 播放标的视频卡片气泡
-  ChatFileCardAttachment? fileAttachment;
-}
-
-class ApprovalItem {
-  ApprovalItem({
-    required this.id,
-    required this.title,
-    required this.source,
-    required this.gateTag,
-    this.draftPreview,
-    this.resolved = false,
-    this.resolutionText,
-  });
-  final String id;
-  final String title;
-  final String source;
-  final String gateTag;
-  final String? draftPreview;
-  bool resolved;
-  String? resolutionText;
-}
-
-class PromiseItem {
-  PromiseItem({
-    required this.id,
-    required this.title,
-    required this.subtitle,
-    required this.isMine,
-    this.draftText,
-    this.done = false,
-  });
-  final String id;
-  final String title;
-  final String subtitle;
-  final bool isMine;
-  final String? draftText;
-  bool done;
-}
-
-class TaskTemplateItem {
-  const TaskTemplateItem({
-    required this.id,
-    required this.category,
-    required this.icon,
-    required this.title,
-    required this.description,
-    this.isCronRecommend = false,
-  });
-  final String id;
-  final String category;
-  final IconData icon;
-  final String title;
-  final String description;
-  final bool isCronRecommend;
-}
-
-class CloudSandboxTask {
-  CloudSandboxTask({
-    required this.id,
-    required this.title,
-    required this.statusBadge,
-    required this.runtimeMeta,
-    required this.steps,
-    this.isMiniTool = false,
-    this.active = true,
-  });
-  final String id;
-  final String title;
-  final String statusBadge;
-  final String runtimeMeta;
-  final List<(String title, String sub, bool done)> steps;
-  final bool isMiniTool;
-  bool active;
-}
-
-class PersonWiki {
-  PersonWiki({
-    required this.id,
-    required this.name,
-    required this.role,
-    required this.summary,
-    required this.promises,
-    required this.timeline,
-  });
-  final String id;
-  String name;
-  String role;
-  String summary;
-  final List<String> promises;
-  final List<String> timeline;
-}
-
-class MatterWiki {
-  MatterWiki({
-    required this.id,
-    required this.title,
-    required this.subtitle,
-    required this.tense, // '现在' | '未来' | '过去'
-    required this.source,
-  });
-  final String id;
-  String title;
-  String subtitle;
-  String tense;
-  final String source;
-}
-
-class RecordingSession {
-  RecordingSession({
-    required this.id,
-    required this.meta,
-    required this.title,
-    required this.summary,
-    required this.otherSpeaker,
-    required this.otherRaw,
-    required this.otherGist,
-    required this.myRaw,
-    required this.extractedTodos,
-  });
-  final String id;
-  final String meta;
-  final String title;
-  final String summary;
-  String otherSpeaker;
-  final String otherRaw;
-  final String otherGist;
-  final String myRaw;
-  final List<(String title, String sub, bool synced)> extractedTodos;
-}
-
-class DocItem {
-  DocItem({
-    required this.id,
-    required this.title,
-    required this.subtitle,
-    required this.isAiGenerated,
-    required this.content,
-    this.originChatHint,
-  });
-  final String id;
-  String title;
-  final String subtitle;
-  final bool isAiGenerated;
-  String content;
-  final String? originChatHint;
-}
-
-class MemoryNoteCard {
-  MemoryNoteCard({
-    required this.id,
-    required this.title,
-    required this.updatedLabel,
-    required this.createdOrder,
-    required this.updatedOrder,
-    required this.content,
-    this.originHint,
-  });
-  final String id;
-  String title;
-  String updatedLabel;
-  final int createdOrder;
-  int updatedOrder;
-  String content;
-  final String? originHint;
-}
-
-class MemoryFolder {
-  MemoryFolder({
-    required this.id,
-    required this.name,
-    required this.subtitle,
-    required this.notes,
-  });
-  final String id;
-  String name;
-  final String subtitle;
-  final List<MemoryNoteCard> notes;
-}
-
-class SpaceItem {
-  SpaceItem({
-    required this.id,
-    required this.emoji,
-    required this.name,
-    required this.goalTitle,
-    required this.progress,
-    required this.progressMeta,
-    required this.experts,
-    required this.pendingAction,
-    required this.contactName,
-    required this.contactNote,
-    required this.docs,
-  });
-  final String id;
-  final String emoji;
-  final String name;
-  final String goalTitle;
-  final double progress;
-  final String progressMeta;
-  List<String> experts;
-  final String pendingAction;
-  final String contactName;
-  final String contactNote;
-  final List<String> docs;
-}
-
-class ExpertItem {
-  ExpertItem({
-    required this.id,
-    required this.name,
-    required this.desc,
-    required this.scope,
-    required this.category,
-    required this.tags,
-    required this.heatText,
-    required this.heatScore,
-    required this.createdOrder,
-    required this.avatarBg,
-    required this.avatarEmoji,
-    required this.enabled,
-    this.isTeam = false,
-    this.isCreatedByMe = false,
-    this.isPublished = false,
-    this.spaceName,
-  });
-  final String id;
-  String name;
-  String desc;
-  String scope;
-  String category;
-  List<String> tags;
-  String heatText;
-  final double heatScore;
-  final int createdOrder;
-  final Color avatarBg;
-  final String avatarEmoji;
-  bool enabled; // true = 已启用 / 已聘用
-  final bool isTeam; // true = 专家团, false = 单人专家
-  final bool isCreatedByMe;
-  bool isPublished;
-  String? spaceName;
-}
-
-class ExpertTopicBanner {
-  const ExpertTopicBanner({
-    required this.title,
-    required this.categoryTarget,
-    required this.topGradient,
-    required this.emoji,
-    required this.subItems,
-  });
-  final String title;
-  final String categoryTarget;
-  final List<Color> topGradient;
-  final String emoji;
-  final List<String> subItems;
-}
-
-class IntimacyQuest {
-  IntimacyQuest({
-    required this.id,
-    required this.title,
-    required this.subtitle,
-    this.capNote,
-    required this.points,
-    this.completed = false,
-    this.actionRoute,
-  });
-  final String id;
-  final String title;
-  final String subtitle;
-  final String? capNote;
-  final int points;
-  bool completed;
-  final String? actionRoute;
-}
-
-class DeviceNodeItem {
-  DeviceNodeItem({
-    required this.id,
-    required this.deviceType, // 'android_main' | 'cloud_pc' | 'mac' | 'android_extra' | 'extension' | 'iphone' | 'wearable'
-    required this.title,
-    required this.connectTitle,
-    required this.statusText,
-    required this.capabilities,
-    this.connected = false,
-    this.isPrimaryAlwaysOn = false,
-  });
-  final String id;
-  final String deviceType;
-  final String title;
-  final String connectTitle;
-  final String statusText;
-  final String capabilities;
-  bool connected;
-  final bool isPrimaryAlwaysOn;
-}
-
-class AppConnectorEntry {
-  AppConnectorEntry({
-    required this.id,
-    required this.tier, // 'local' | 'cloud' | 'devices'
-    required this.name,
-    required this.subtitle,
-    required this.icon,
-    required this.iconBg,
-    this.brandKey,
-    this.connected = false,
-    this.requiresParentFirst = false,
-    this.requiredDeviceId,
-  });
-  final String id;
-  final String tier;
-  final String name;
-  final String subtitle;
-  final IconData icon;
-  final Color iconBg;
-  final String? brandKey;
-  bool connected;
-  final bool requiresParentFirst;
-  final String? requiredDeviceId;
-}
-
-class SkillMarketItem {
-  SkillMarketItem({
-    required this.id,
-    required this.slug,
-    required this.title,
-    required this.triggerDesc,
-    required this.scopeLock,
-    required this.icon,
-    required this.iconColor,
-    this.isOfficial = true,
-    this.authorized = true,
-  });
-  final String id;
-  final String slug;
-  final String title;
-  final String triggerDesc;
-  final String scopeLock;
-  final IconData icon;
-  final Color iconColor;
-  final bool isOfficial;
-  bool authorized;
-}
-
-class RuleItem {
-  RuleItem({
-    required this.title,
-    required this.source,
-    required this.category, // user | learned | observing
-    this.enabled = true,
-  });
-  final String title;
-  final String source;
-  String category;
-  bool enabled;
-}
-
-class FamilyMemberItem {
-  FamilyMemberItem({
-    required this.id,
-    required this.name,
-    required this.relation,
-    required this.avatarEmoji,
-    required this.avatarBg,
-    required this.statusSummary,
-    required this.dietAndCareNote,
-    this.voiceprintBound = true,
-    this.allowRelayMessage = true,
-    this.shareHealthAlerts = true,
-    this.shareFamilyCalendar = true,
-  });
-
-  final String id;
-  final String name;
-  final String relation;
-  final String avatarEmoji;
-  final Color avatarBg;
-  String statusSummary;
-  String dietAndCareNote;
-  bool voiceprintBound;
-  bool allowRelayMessage; // 家人之间捎话授权
-  bool shareHealthAlerts; // 健康/近况异常可见授权
-  bool shareFamilyCalendar; // 家庭日程与纪念日共享
-}
-
-class FamilySharedReminder {
-  FamilySharedReminder({
-    required this.id,
-    required this.title,
-    required this.targetLabel,
-    required this.timeTag,
-    required this.sourceHint,
-    this.done = false,
-  });
-
-  final String id;
-  final String title;
-  final String targetLabel;
-  final String timeTag;
-  final String sourceHint;
-  bool done;
-}
-
-class MallProductItem {
-  const MallProductItem({
-    required this.id,
-    required this.name,
-    required this.subtitle,
-    required this.category,
-    required this.badge,
-    required this.emoji,
-    required this.gradientColors,
-    required this.price,
-    required this.originalPrice,
-    required this.highlights,
-    required this.aiLinkageDesc,
-    this.bindDeviceType = 'wearable',
-  });
-
-  final String id;
-  final String name;
-  final String subtitle;
-  final String category;
-  final String badge;
-  final String emoji;
-  final List<Color> gradientColors;
-  final int price;
-  final int originalPrice;
-  final List<String> highlights;
-  final String aiLinkageDesc;
-  final String bindDeviceType;
-}
-
-class MallOrderItem {
-  MallOrderItem({
-    required this.id,
-    required this.title,
-    required this.statusText,
-    required this.pricePaid,
-    required this.createdTime,
-    required this.emoji,
-    this.deviceActivated = false,
-  });
-
-  final String id;
-  final String title;
-  String statusText;
-  final int pricePaid;
-  final String createdTime;
-  final String emoji;
-  bool deviceActivated;
-}
-
-class MuseFeedChartBar {
-  const MuseFeedChartBar({
-    required this.label,
-    required this.ratio,
-    required this.valueText,
-    this.isHighlightBlack = true,
-  });
-
-  final String label;
-  final double ratio;
-  final String valueText;
-  final bool isHighlightBlack;
-}
-
-class MuseFeedPost {
-  MuseFeedPost({
-    required this.id,
-    required this.iconEmoji,
-    required this.iconBg,
-    required this.title,
-    this.leadText = '',
-    this.linkText,
-    required this.tailText,
-    required this.timeLabel,
-    required this.sourceInfo,
-    this.photoBannerTitle,
-    this.photoBannerSubtitle,
-    this.secondPhotoTitle,
-    this.photoColors,
-    this.chartTitle,
-    this.chartBars,
-    this.isProactiveAction = false,
-    this.actionPrompt,
-    this.liked = false,
-    this.disliked = false,
-  });
-
-  final String id;
-  final String iconEmoji;
-  final Color iconBg;
-  final String title;
-  final String leadText;
-  final String? linkText;
-  final String tailText;
-  final String timeLabel;
-  final String sourceInfo;
-  final String? photoBannerTitle;
-  final String? photoBannerSubtitle;
-  final String? secondPhotoTitle;
-  final List<Color>? photoColors;
-  final String? chartTitle;
-  final List<MuseFeedChartBar>? chartBars;
-  final bool isProactiveAction;
-  final String? actionPrompt;
-  bool liked;
-  bool disliked;
-}
-
-class MuseTrackedGoalItem {
-  MuseTrackedGoalItem({
-    required this.id,
-    required this.title,
-    required this.subtitle,
-    required this.category,
-    this.completed = false,
-  });
-
-  final String id;
-  final String title;
-  final String subtitle;
-  final String category;
-  bool completed;
-}
+export '../models/chat_models.dart';
+export '../models/me_models.dart';
+export '../models/memory_models.dart';
+export '../models/work_models.dart';
 
 class SamesoulAppState extends ChangeNotifier {
   final GlobalKey<ScaffoldState> shellScaffoldKey = GlobalKey<ScaffoldState>();
@@ -919,8 +285,15 @@ class SamesoulAppState extends ChangeNotifier {
     'glasses': false,
   };
 
+  String backendBaseUrl = SamesoulApiConfig.defaultBaseUrl;
+  bool backendEnabled = true;
+  bool backendConnected = false;
+  bool sseStreamingEnabled = true;
+
+  // 当前虚拟形象造型：'plush_classic' | 'plush_working' | 'plush_orb' | 'plush_star_cape' | 'black_cat'
   String selectedAvatarPose = 'plush_classic';
 
+  // AI 第一人称陪伴观察日记（对齐截图 104135 & 104136）
   List<({String id, String weekday, String dayNum, String monthGroup, String title, String content})> companionDiaries = [
     (
       id: 'd_3',
@@ -948,11 +321,28 @@ class SamesoulAppState extends ChangeNotifier {
     ),
   ];
 
+  // 智能体控制中心「昨天 / 最近执行」活动记录（对齐截图 104049 & 104503）
   List<({String title, String summary, String time})> agentActivityLogs = [
-    (title: '检查微信桥稳定性', summary: '微信桥已登录，服务运行，11条收件箱和\n11条发件箱', time: '19:05'),
-    (title: '生成可爱风图片', summary: 'Generated and showed cute-style\nimage', time: '16:02'),
-    (title: '生成可爱风图片', summary: '生成了可爱风图片', time: '10:53'),
-    (title: '生成大女主图片', summary: 'Asked for confirmation before\ngenerating image', time: '10:53'),
+    (
+      title: '检查微信桥稳定性',
+      summary: '微信桥已登录，服务运行，11条收件箱和\n11条发件箱',
+      time: '19:05',
+    ),
+    (
+      title: '生成可爱风图片',
+      summary: 'Generated and showed cute-style\nimage',
+      time: '16:02',
+    ),
+    (
+      title: '生成可爱风图片',
+      summary: '生成了可爱风图片',
+      time: '10:53',
+    ),
+    (
+      title: '生成大女主图片',
+      summary: 'Asked for confirmation before\ngenerating image',
+      time: '10:53',
+    ),
   ];
 
   void setAvatarPose(String pose) {
@@ -960,11 +350,84 @@ class SamesoulAppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // 左侧抽屉与工作区 5 大选项卡顺序（支持长按拖拽重新排序）
   List<String> drawerTabOrder = ['chat', 'feed', 'ideas', 'goals', 'library'];
+
+  // 资源库「系统文件」底层核心 Markdown 文件（支持点击全文阅读与实时编辑保存）
   late Map<String, String> systemMemoryFiles;
+  bool isStreamingTurn = false;
+  String? lastCheckpointId;
+  String? checkpointerBackend;
+  List<Map<String, dynamic>> checkpointHistory = [];
+  String backendStatusLabel = '未检测到本地 FastAPI 后端（自动端侧兜底）';
 
   SamesoulAppState() {
     _initDefaults();
+    syncWithBackend();
+  }
+
+  Future<bool> syncWithBackend() async {
+    if (!backendEnabled || backendBaseUrl.trim().isEmpty) {
+      backendConnected = false;
+      backendStatusLabel = '已手动切换为纯端侧模式';
+      notifyListeners();
+      return false;
+    }
+    try {
+      await SamesoulApiClient.checkHealth(backendBaseUrl);
+      final boot = await SamesoulApiClient.fetchBootstrap(backendBaseUrl);
+      final prof = boot['profile'] as Map<String, dynamic>?;
+      if (prof != null) {
+        if ((prof['agent_name'] ?? '').toString().isNotEmpty) {
+          agentName = prof['agent_name'].toString();
+        }
+        if ((prof['preferred_title'] ?? '').toString().isNotEmpty) {
+          userPreferredTitle = prof['preferred_title'].toString();
+        }
+        if ((prof['wiki_about'] ?? '').toString().isNotEmpty) {
+          wikiAbout = prof['wiki_about'].toString();
+        }
+        if (prof['intimacy_score'] is num) {
+          intimacyScore = (prof['intimacy_score'] as num).toInt();
+        }
+      }
+      backendConnected = true;
+      backendStatusLabel = '已连接 FastAPI + LangGraph ($backendBaseUrl)';
+      await refreshCheckpoints();
+      notifyListeners();
+      return true;
+    } catch (_) {
+      backendConnected = false;
+      backendStatusLabel = '后端未启动（已自动平滑降级端侧引擎）';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> refreshCheckpoints([String sessionId = 'main']) async {
+    try {
+      final data = await SamesoulApiClient.fetchCheckpoints(backendBaseUrl, sessionId);
+      checkpointerBackend = data['checkpointer_backend']?.toString();
+      final rawList = data['checkpoints'] as List<dynamic>? ?? const [];
+      checkpointHistory = [
+        for (final item in rawList) Map<String, dynamic>.from(item as Map),
+      ];
+      if (checkpointHistory.isNotEmpty) {
+        lastCheckpointId = checkpointHistory.first['checkpoint_id']?.toString();
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  void updateBackendConfig({
+    required String baseUrl,
+    required bool enabled,
+    bool? sseEnabled,
+  }) {
+    backendBaseUrl = baseUrl.trim().isEmpty ? SamesoulApiConfig.defaultBaseUrl : baseUrl.trim();
+    backendEnabled = enabled;
+    if (sseEnabled != null) sseStreamingEnabled = sseEnabled;
+    notifyListeners();
   }
 
   int get pendingApprovalCount => approvals.where((a) => !a.resolved).length;
@@ -2258,11 +1721,11 @@ class SamesoulAppState extends ChangeNotifier {
     ];
 
     systemMemoryFiles = {
-      'MEMORY.md': '# MEMORY.md · 常驻核心记忆索引\n\n- 每日凌晨 03:00 自动归并对话关键事实与长期偏好\n- 当前专属称呼：$userPreferredTitle',
-      'USER.md': '# USER.md · 用户画像与边界设定\n\n- 城市与职业：上海 · 高级 AI 产品经理\n- 表达偏好：结论先行、少客套话、直接执行出结果',
-      'RULES.md': '# RULES.md · Sentinel 门禁与主动分寸规则\n\n1. 涉及对外发消息、拨打电话、下单付款一律先经 Sentinel 门禁确认\n2. 后台巡检正常时保持静默，仅在触发阈值变化时主动提醒',
-      'SOUL.md': '# SOUL.md · 人格与陪伴基调\n\n- 我是你的个人 AI 伙伴「$agentName」，替你多想一步、主动把事办妥',
-      'HEARTBEAT.md': '# HEARTBEAT.md · 定时守护任务清单\n\n- 07:07 每日精选 5 个英语核心词推送\n- 08:15 早间主动简报',
+      'MEMORY.md': '# MEMORY.md · 常驻核心记忆索引\n\n- 每日凌晨 03:00 自动归并对话关键事实与长期偏好\n- 当前专属称呼：$userPreferredTitle\n- 关键人档案：妈妈（12月2日生日，饮食清淡免辣）、王经理（周五下午过会需对比报价）',
+      'USER.md': '# USER.md · 用户画像与边界设定\n\n- 城市与职业：上海 · 高级 AI 产品经理\n- 表达偏好：结论先行、少客套话、直接执行出结果\n- 正在推进：求职面试准备、规律作息与餐后散步习惯',
+      'RULES.md': '# RULES.md · Sentinel 门禁与主动分寸规则\n\n1. 涉及对外发消息、拨打电话、下单付款一律先经 Sentinel 门禁确认\n2. 后台巡检正常时保持静默，仅在触发阈值变化时主动提醒\n3. 无痕旁聊内容默认隔离，不污染长期记忆库',
+      'SOUL.md': '# SOUL.md · 人格与陪伴基调\n\n- 我是你的个人 AI 伙伴「$agentName」，替你多想一步、主动把前 80% 繁琐事办妥\n- 保持真诚克制，记住你提过的小事，不展示生硬的工程术语标签',
+      'HEARTBEAT.md': '# HEARTBEAT.md · 定时守护任务清单\n\n- 07:07 每日精选 5 个英语核心词推送\n- 08:15 早间主动简报与日程冲突核查\n- 22:20 晚间轻量复盘与放下手机温和提醒',
     };
 
     docs = [
@@ -2272,7 +1735,7 @@ class SamesoulAppState extends ChangeNotifier {
         subtitle: 'MD',
         isAiGenerated: true,
         originChatHint: '产生自云电脑后台巡检与盲区修复草稿',
-        content: '# Healthcheck Blindspot Fix Draft\n\n1. **问题定位**：原轮询探活仅校验 HTTP 200，未覆盖流式连接假死与桥接队列积压场景。\n2. **修复策略**：新增端到端语义探针与 15 分钟错误计数滑动窗口，累计超阈值自动触发容器热自愈。',
+        content: '# Healthcheck Blindspot Fix Draft\n\n1. **问题定位**：原轮询探活仅校验 HTTP 200，未覆盖流式连接假死与桥接队列积压场景。\n2. **修复策略**：新增端到端语义探针与 15 分钟错误计数滑动窗口，累计超阈值自动触发容器热自愈。\n3. **验证结论**：压测 200 轮零漏报，自愈耗时 < 1.8 秒且正常恢复不打扰用户。',
       ),
       DocItem(
         id: 'doc_1',
@@ -2280,27 +1743,27 @@ class SamesoulAppState extends ChangeNotifier {
         subtitle: 'MD',
         isAiGenerated: true,
         originChatHint: '产生自对话：「帮我准备一下周三的产品经理面试」',
-        content: '1. 核心业务：面向多端与穿戴硬件的个人 AI 助手（Personal Agent）\n2. 岗位侧重：四栏清晰心智（对话/事务/记忆/我的）、长期记忆准确性与主动分寸感\n3. 面试高频追问：留存漏斗归因分析（你 11/18 提过担心此轮，建议提前准备案例）',
+        content: '1. 核心业务：面向多端与穿戴硬件的个人 AI 助手（Personal Agent）\n2. 岗位侧重：清晰交互心智、长期记忆准确性与主动分寸感\n3. 面试高频追问：留存漏斗归因分析（建议结合会员订阅重构案例作答）',
       ),
       DocItem(
         id: 'doc_2',
-        title: '📄 王经理报价沟通纪要',
-        subtitle: '来自随身记录 · 昨天',
+        title: '王经理报价沟通纪要.md',
+        subtitle: 'MD',
         isAiGenerated: true,
         originChatHint: '产生自随身记录：「昨天 14:00 和王经理聊报价」',
-        content: '· 关键时间点：对方周五下午过会，需周四前收到正式报价单\n· 竞争态势：已有 1 家竞品提交方案，王经理关注交付周期与私有化成本对比\n· 预拟草稿：已在「事务 → 待办与提醒」为你备好 80% 回复草稿',
+        content: '· 关键时间点：对方周五下午过会，需周四前收到正式报价单\n· 竞争态势：已有 1 家竞品提交方案，王经理关注交付周期与私有化成本对比\n· 预拟草稿：已在「今日 → Sentinel 门禁」为你备好 80% 回复草稿',
       ),
       DocItem(
         id: 'doc_3',
-        title: '📎 个人简历_v3.pdf',
-        subtitle: '1.2 MB · 支持文档问答（原 2.0 知识库合并）',
+        title: '个人简历_v3.pdf',
+        subtitle: 'PDF',
         isAiGenerated: false,
         content: '小周 · 高级产品经理（5 年经验）\n核心经历：主导多模态个人 AI 应用从 0 到 1、会员订阅与亲密度留存体系重构、穿戴硬件声纹交互落地。',
       ),
       DocItem(
         id: 'doc_4',
-        title: '📎 产品方法论读书笔记.md',
-        subtitle: '2.0 迁移文档',
+        title: '产品方法论读书笔记.md',
+        subtitle: 'MD',
         isAiGenerated: false,
         content: '好产品的核心不是堆砌入口，而是减少用户的决策负担：先问再记、对外动作有门禁可接管、规则透明可撤回。',
       ),
@@ -4029,31 +3492,67 @@ class SamesoulAppState extends ChangeNotifier {
       );
     }
 
-    final placeholder = ChatMessage(
+    ChatMessage activePlaceholder = ChatMessage(
       isUser: false,
-      text: '思考中...',
+      text: '',
       isPendingThinking: true,
     );
-    chatMessages.add(placeholder);
+    chatMessages.add(activePlaceholder);
+    isStreamingTurn = true;
     notifyListeners();
 
     final effectiveInstruction = attachedQuote == null
         ? trimmed
         : '【引用卡片：${attachedQuote.emoji ?? ""} ${attachedQuote.displayTitle}｜原文摘要：${attachedQuote.fullContext}】\n$trimmed';
 
+    String streamedBuffer = '';
+    bool emittedLeadBubble = false;
     final result = await SamesoulAgentRuntime.executeTurn(
       state: this,
       userText: effectiveInstruction,
       isSideChat: false,
+      onLeadBubble: (leadText) {
+        if (emittedLeadBubble || leadText.trim().isEmpty) return;
+        emittedLeadBubble = true;
+        activePlaceholder
+          ..text = leadText.trim()
+          ..isPendingThinking = false;
+        final nextBubble = ChatMessage(
+          isUser: false,
+          text: '',
+          isPendingThinking: true,
+        );
+        chatMessages.add(nextBubble);
+        activePlaceholder = nextBubble;
+        streamedBuffer = '';
+        notifyListeners();
+      },
+      onTokenDelta: (delta) {
+        streamedBuffer += delta;
+        activePlaceholder
+          ..text = streamedBuffer
+          ..isPendingThinking = false;
+        notifyListeners();
+      },
     );
+    isStreamingTurn = false;
 
     if (result.userReactionEmoji != null) {
       userMsg.reactionEmoji = result.userReactionEmoji;
     }
 
+    if (!emittedLeadBubble && result.leadBubbleText != null && result.leadBubbleText!.trim().isNotEmpty) {
+      activePlaceholder
+        ..text = result.leadBubbleText!.trim()
+        ..isPendingThinking = false;
+      final nextBubble = ChatMessage(isUser: false, text: '');
+      chatMessages.add(nextBubble);
+      activePlaceholder = nextBubble;
+    }
+
     if (result.generatedMedia != null) {
       // 1:1 复刻截图 1 & 3 三段式流式体验：① 前置短句气泡 + ② 独立圆角图片/可播放视频卡 + ③ 跟进询问气泡
-      placeholder
+      activePlaceholder
         ..text = result.replyText
         ..tag = null
         ..agentTrace = result.trace
@@ -4065,6 +3564,26 @@ class SamesoulAppState extends ChangeNotifier {
           standaloneMedia: result.generatedMedia,
         ),
       );
+      if (result.generatedMedia!.isVideo) {
+        final shortBase = result.generatedMedia!.title
+            .replaceAll(RegExp(r'^(AI 短视频 · |古装)'), '')
+            .split('·')
+            .first
+            .trim();
+        final mp4Name = '${shortBase.isEmpty ? "视频成片" : shortBase}.mp4';
+        chatMessages.add(
+          ChatMessage(
+            isUser: false,
+            text: '',
+            fileAttachment: ChatFileCardAttachment(
+              fileName: mp4Name,
+              sizeLabel: '67 KB',
+              extension: 'MP4',
+              linkedMedia: result.generatedMedia,
+            ),
+          ),
+        );
+      }
       if (result.followUpBubbleText != null && result.followUpBubbleText!.isNotEmpty) {
         chatMessages.add(
           ChatMessage(
@@ -4076,12 +3595,13 @@ class SamesoulAppState extends ChangeNotifier {
         );
       }
     } else {
-      placeholder
+      activePlaceholder
         ..text = result.replyText
         ..tag = null
         ..richWidgetType = result.richWidgetType
         ..actionLabel = result.actionLabel
         ..actionRoute = result.actionRoute
+        ..sourceBadges = result.sourceBadges
         ..agentTrace = result.trace
         ..isPendingThinking = false;
     }
@@ -4095,6 +3615,7 @@ class SamesoulAppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 处理《添加到对话》6 大真实操作：拍照 / 上传图片 / 上传文件 / 分析健康报告 / 记录饮食
   Future<void> sendPickedAttachmentTurn(
     PickedChatAttachment picked, {
     required String intentKind,
@@ -4108,7 +3629,9 @@ class SamesoulAppState extends ChangeNotifier {
         id: 'med_up_${now.millisecondsSinceEpoch}',
         isVideo: false,
         title: intentKind == 'diet_log' ? '饮食打卡 · ${picked.name}' : picked.name,
-        prompt: '用户对话上传图片（${picked.formattedSize}）',
+        prompt: intentKind == 'diet_log'
+            ? '用户上传每日饮食实拍记录（${picked.formattedSize}）'
+            : '用户通过对话上传图片（${picked.formattedSize}）',
         artPreset: 'cute_trio',
         createdTime: '$timeStr · 对话上传',
         networkUrl: picked.dataUrl,
@@ -4124,14 +3647,15 @@ class SamesoulAppState extends ChangeNotifier {
         ),
       );
       agentInstruction = switch (intentKind) {
-        'diet_log' => '【记录饮食照片：${picked.name}】请帮我估算这顿餐食的热量与营养均衡度',
-        'health_report' => '【分析健康报告图片：${picked.name}】请帮我解读这份健康报告的核心指标与调理建议',
-        _ => '【上传图片：${picked.name}（${picked.formattedSize}）】请识别画面重点',
+        'diet_log' => '【记录饮食照片：${picked.name}】请帮我估算这顿餐食的热量与蛋白质、碳水、脂肪营养均衡度，并归档今日饮食记录',
+        'health_report' => '【分析健康报告图片：${picked.name}】请帮我详细解读这份健康体检报告的核心指标、异常/临界项与生活干预建议',
+        'camera_photo' => '【拍照上传：${picked.name}（${picked.formattedSize}）】我刚拍了这张照片发给你，请识别重点并直接给我处理建议',
+        _ => '【上传图片：${picked.name}（${picked.formattedSize}）】我上传了这张图片，已同步存入资源库影音内容，请帮我分析画面重点',
       };
     } else {
       final docBody = (picked.textContent != null && picked.textContent!.trim().isNotEmpty)
           ? picked.textContent!.trim()
-          : '文件名：${picked.name}\n大小：${picked.formattedSize}\n类型：${picked.extension}';
+          : '文件名：${picked.name}\n大小：${picked.formattedSize}\n类型：${picked.extension}\n已通过「添加到对话」导入资源库。';
       addUploadedDoc(picked.name, docBody);
       final savedDocId = docs.first.id;
       chatMessages.add(
@@ -4148,20 +3672,38 @@ class SamesoulAppState extends ChangeNotifier {
           ),
         ),
       );
+      final snippet = picked.textContent != null && picked.textContent!.trim().isNotEmpty
+          ? '｜内容摘录：${picked.textContent!.trim().substring(0, picked.textContent!.trim().length > 600 ? 600 : picked.textContent!.trim().length)}'
+          : '';
       agentInstruction = intentKind == 'health_report'
-          ? '【分析健康报告文件：${picked.name}（${picked.formattedSize}）】请帮我逐项分析健康报告核心指标与复查建议'
-          : '【上传文件：${picked.name}（${picked.formattedSize}）】请读取这份文件并提炼核心结论';
+          ? '【分析健康报告文件：${picked.name}（${picked.formattedSize}）$snippet】请帮我逐项分析这份健康报告的核心指标、偏高/不足项及饮食运动复查建议'
+          : '【上传文件：${picked.name}（${picked.formattedSize}）$snippet】请读取这份文件，直接提炼核心结论与可执行要点';
     }
 
-    final placeholder = ChatMessage(isUser: false, text: '正在解析附件...', isPendingThinking: true);
+    final placeholder = ChatMessage(
+      isUser: false,
+      text: '正在解析附件...',
+      isPendingThinking: true,
+    );
     chatMessages.add(placeholder);
+    isStreamingTurn = true;
     notifyListeners();
 
+    String streamedBuffer = '';
     final result = await SamesoulAgentRuntime.executeTurn(
       state: this,
       userText: agentInstruction,
       isSideChat: false,
+      onTokenDelta: (delta) {
+        streamedBuffer += delta;
+        placeholder
+          ..text = streamedBuffer
+          ..isPendingThinking = false;
+        notifyListeners();
+      },
     );
+    isStreamingTurn = false;
+
     placeholder
       ..text = result.replyText
       ..tag = null
@@ -4194,10 +3736,18 @@ class SamesoulAppState extends ChangeNotifier {
     sideChatMessages.add(placeholder);
     notifyListeners();
 
+    String sideBuffer = '';
     final result = await SamesoulAgentRuntime.executeTurn(
       state: this,
       userText: trimmed,
       isSideChat: true,
+      onTokenDelta: (delta) {
+        sideBuffer += delta;
+        placeholder
+          ..text = sideBuffer
+          ..isPendingThinking = false;
+        notifyListeners();
+      },
     );
 
     placeholder
@@ -4479,7 +4029,9 @@ class SamesoulAppState extends ChangeNotifier {
   }
 
   void addUploadedDoc(String title, String content) {
-    final cleanTitle = title.replaceAll(RegExp(r'^[📄📎]\s*'), '').trim();
+    final cleanTitle = title
+        .replaceAll(RegExp(r'^[📄📎]\s*'), '')
+        .trim();
     final finalTitle = cleanTitle.isEmpty ? 'new-note.md' : cleanTitle;
     final ext = finalTitle.contains('.') ? finalTitle.split('.').last.toUpperCase() : 'MD';
     docs.insert(
@@ -4489,7 +4041,7 @@ class SamesoulAppState extends ChangeNotifier {
         title: finalTitle,
         subtitle: ext,
         isAiGenerated: false,
-        content: content.trim().isEmpty ? '用户手动上传至资料库，可供授权空间与全局对话检索。' : content.trim(),
+        content: content.trim().isEmpty ? '用户导入至资源库，可供授权空间与主聊天检索问答。' : content.trim(),
       ),
     );
     intimacyScore += 2;
@@ -4500,7 +4052,9 @@ class SamesoulAppState extends ChangeNotifier {
     final trimmed = newTitle.trim();
     if (trimmed.isEmpty) return;
     for (final d in docs) {
-      if (d.id == docId) d.title = trimmed;
+      if (d.id == docId) {
+        d.title = trimmed;
+      }
     }
     notifyListeners();
   }

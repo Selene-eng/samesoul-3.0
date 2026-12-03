@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/providers/samesoul_providers.dart';
 import '../core/state/app_state.dart';
 import '../core/theme/samesoul_theme.dart';
 import '../core/utils/native_picker.dart';
@@ -10,14 +12,14 @@ import '../features/memory/memory_screens.dart';
 import '../features/work/work_screens.dart';
 import '../shared/widgets/samesoul_widgets.dart';
 
-class MainShell extends StatefulWidget {
+class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key});
 
   @override
-  State<MainShell> createState() => _MainShellState();
+  ConsumerState<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell> {
+class _MainShellState extends ConsumerState<MainShell> {
   final TextEditingController _dockInputCtrl = TextEditingController();
   final FocusNode _dockFocusNode = FocusNode();
   bool _hasInputText = false;
@@ -62,10 +64,11 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    final state = SamesoulScope.of(context);
-    if (_lastSeenDraftRev != state.inputDraftRevision) {
-      _lastSeenDraftRev = state.inputDraftRevision;
-      final draft = state.pendingInputDraft ?? '';
+    final nav = ref.watch(navigationProvider);
+    final state = ref.watch(samesoulRootStateProvider);
+    if (_lastSeenDraftRev != nav.inputDraftRevision) {
+      _lastSeenDraftRev = nav.inputDraftRevision;
+      final draft = nav.pendingInputDraft ?? '';
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _dockInputCtrl.value = TextEditingValue(
