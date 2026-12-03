@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../core/state/app_state.dart';
+import '../../core/utils/web_video_view.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
 import '../memory/muse_resource_library_screen.dart';
 
@@ -60,13 +61,110 @@ class _GeneratedMediaChatCardState extends State<GeneratedMediaChatCard> with Si
 
   @override
   Widget build(BuildContext context) {
-    final isVideo = widget.item.isVideo;
-    final cardW = isVideo ? 236.0 : 254.0;
-    final cardH = isVideo ? 248.0 : 178.0;
+    final state = SamesoulScope.of(context);
+    final item = widget.item;
+    final isVideo = item.isVideo;
+    final isLandscape = item.ratio == '16:9' || item.ratio == '21:9' || item.ratio == '4:3';
+    final cardW = isVideo ? (isLandscape ? 268.0 : 236.0) : 254.0;
+    final cardH = isVideo ? (isLandscape ? 168.0 : 256.0) : 178.0;
+
+    // 1. 已有真实云端/本地落盘 MP4 视频流：直接内嵌 HTML5 <video> 原生有声播放器！
+    if (item.hasPlayableVideoUrl) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: cardW,
+            height: cardH,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: const Color(0xFF0E1117),
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: const [
+                BoxShadow(color: Color(0x18000000), blurRadius: 12, offset: Offset(0, 4)),
+              ],
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                buildPlatformVideoPlayer(
+                  videoUrl: item.networkUrl!,
+                  posterUrl: item.lastFrameUrl,
+                  autoPlay: false,
+                  showControls: true,
+                  borderRadius: 20,
+                ),
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: GestureDetector(
+                    onTap: () => showGeneratedMediaLightbox(context, item),
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.fullscreen_rounded, size: 17, color: Colors.white),
+                    ),
+                  ),
+                ),
+                if (item.isDraft)
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.56),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: const Text(
+                        '480p 样片',
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.white),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (item.isDraft) ...[
+            const SizedBox(height: 6),
+            GestureDetector(
+              onTap: () {
+                state.promoteDraftVideoItem(item);
+                showSamesoulToast(context, '已提交 720p 正式高清版渲染任务');
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF3F4F6),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE5E7EB)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.hd_outlined, size: 15, color: Color(0xFF111827)),
+                    SizedBox(width: 5),
+                    Text(
+                      '确认样片 · 转 720p 高清正式版',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF111827)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
 
     return GestureDetector(
-      onTap: _togglePlayOrOpen,
-      onLongPress: () => showGeneratedMediaLightbox(context, widget.item),
+      onTap: item.isPendingTask ? null : _togglePlayOrOpen,
+      onLongPress: () => showGeneratedMediaLightbox(context, item),
       child: Container(
         width: cardW,
         height: cardH,
@@ -89,17 +187,67 @@ class _GeneratedMediaChatCardState extends State<GeneratedMediaChatCard> with Si
                   return Transform.scale(
                     scale: scale,
                     child: MediaPresetCanvas(
-                      item: widget.item,
+                      item: item,
                       animProgress: _isPlaying ? t : 0.0,
                     ),
                   );
                 },
               )
             else
-              MediaPresetCanvas(item: widget.item),
+              MediaPresetCanvas(item: item),
 
-            // 视频专属居中纯白 ▶ 播放按钮 & 播放进度条（1:1 复刻截图 3）
-            if (isVideo) ...[
+            // 2. Seedance 2.5 排队 / 渲染中实时异步覆盖层
+            if (item.isPendingTask)
+              Container(
+                color: Colors.black.withValues(alpha: 0.48),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.6,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      item.status == 'running' ? 'Seedance 2.5 渲染中...' : 'Seedance 2.5 排队中...',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Colors.white),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${item.resolution ?? "720p"} · ${item.hasAudio ? "有声双声道" : "无声"} · 完成后自动播放',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 11, color: Colors.white70),
+                    ),
+                  ],
+                ),
+              )
+            else if (item.status == 'failed' && item.errorMessage != null)
+              Positioned(
+                left: 8,
+                right: 8,
+                bottom: 8,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    item.errorMessage!,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 10.5, color: Colors.white, height: 1.3),
+                  ),
+                ),
+              )
+            // 3. 本地预设视频播放按钮 & 进度条
+            else if (isVideo) ...[
               if (!_isPlaying)
                 Center(
                   child: Container(
@@ -121,12 +269,11 @@ class _GeneratedMediaChatCardState extends State<GeneratedMediaChatCard> with Si
                   ),
                 ),
 
-              // 右上角全屏检视按钮
               Positioned(
                 top: 8,
                 right: 8,
                 child: GestureDetector(
-                  onTap: () => showGeneratedMediaLightbox(context, widget.item),
+                  onTap: () => showGeneratedMediaLightbox(context, item),
                   child: Container(
                     width: 28,
                     height: 28,
@@ -147,7 +294,7 @@ class _GeneratedMediaChatCardState extends State<GeneratedMediaChatCard> with Si
                   child: AnimatedBuilder(
                     animation: _playCtrl!,
                     builder: (context, _) {
-                      final sec = (_playCtrl!.value * widget.item.durationSeconds).ceil();
+                      final sec = (_playCtrl!.value * item.durationSeconds).ceil();
                       return Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -155,7 +302,7 @@ class _GeneratedMediaChatCardState extends State<GeneratedMediaChatCard> with Si
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                '00:${sec.toString().padLeft(2, '0')} / 00:${widget.item.durationSeconds.toString().padLeft(2, '0')}',
+                                '00:${sec.toString().padLeft(2, '0')} / 00:${item.durationSeconds.toString().padLeft(2, '0')}',
                                 style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.white),
                               ),
                               const Text(
@@ -243,9 +390,10 @@ class MediaPresetCanvas extends StatelessWidget {
         errorBuilder: (_, _, _) => _buildLocalArtwork(),
       );
     }
-    if (item.networkUrl != null && item.networkUrl!.isNotEmpty) {
+    final previewImgUrl = item.isVideo ? item.lastFrameUrl : item.networkUrl;
+    if (previewImgUrl != null && previewImgUrl.isNotEmpty) {
       return Image.network(
-        item.networkUrl!,
+        previewImgUrl,
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => _buildLocalArtwork(),
       );
@@ -938,17 +1086,27 @@ class _LightboxDialogBodyState extends State<_LightboxDialogBody> with SingleTic
               ClipRRect(
                 borderRadius: BorderRadius.circular(18),
                 child: AspectRatio(
-                  aspectRatio: item.isVideo ? 0.95 : 1.38,
-                  child: AnimatedBuilder(
-                    animation: _ctrl,
-                    builder: (context, _) => MediaPresetCanvas(
-                      item: item,
-                      animProgress: item.isVideo ? _ctrl.value : 0.0,
-                    ),
-                  ),
+                  aspectRatio: item.isVideo
+                      ? ((item.ratio == '16:9' || item.ratio == '21:9') ? 16 / 9 : 0.92)
+                      : 1.38,
+                  child: item.hasPlayableVideoUrl
+                      ? buildPlatformVideoPlayer(
+                          videoUrl: item.networkUrl!,
+                          posterUrl: item.lastFrameUrl,
+                          autoPlay: true,
+                          showControls: true,
+                          borderRadius: 18,
+                        )
+                      : AnimatedBuilder(
+                          animation: _ctrl,
+                          builder: (context, _) => MediaPresetCanvas(
+                            item: item,
+                            animProgress: item.isVideo ? _ctrl.value : 0.0,
+                          ),
+                        ),
                 ),
               ),
-              if (item.isVideo) ...[
+              if (item.isVideo && !item.hasPlayableVideoUrl) ...[
                 const SizedBox(height: 10),
                 AnimatedBuilder(
                   animation: _ctrl,
@@ -1006,24 +1164,37 @@ class _LightboxDialogBodyState extends State<_LightboxDialogBody> with SingleTic
                 style: const TextStyle(fontSize: 11.5, color: Colors.white54),
               ),
               const SizedBox(height: 16),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  Expanded(
-                    child: SamesoulButton(
-                      label: '💬 引用微调画面',
-                      primary: true,
+                  SamesoulButton(
+                    label: item.isVideo ? '💬 编辑/续拍视频' : '💬 引用微调画面',
+                    primary: true,
+                    onTap: () {
+                      Navigator.pop(context);
+                      widget.state.prepareQuoteChatDraft(
+                        emoji: item.isVideo ? '🎬' : '🎨',
+                        displayTitle: item.title,
+                        fullContext: item.prompt,
+                        draftPrompt: item.isVideo ? '把刚才的视频往后延长 5 秒' : '帮我换个小动物或者调整一下配色',
+                      );
+                    },
+                  ),
+                  if (item.isDraft && item.status == 'succeeded')
+                    SamesoulButton(
+                      label: '✨ 转720p正式片',
                       onTap: () {
                         Navigator.pop(context);
-                        widget.state.prepareQuoteChatDraft(
-                          emoji: item.isVideo ? '🎬' : '🎨',
-                          displayTitle: item.title,
-                          fullContext: item.prompt,
-                          draftPrompt: item.isVideo ? '帮我把这个视频换成星空夜景氛围' : '帮我换个小动物或者调整一下配色',
-                        );
+                        widget.state.promoteDraftVideoItem(item);
+                        showSamesoulToast(context, '已提交 720p 正式高清视频任务');
                       },
                     ),
-                  ),
-                  const SizedBox(width: 8),
+                  if (item.hasPlayableVideoUrl)
+                    SamesoulButton(
+                      label: '下载原片 ↗',
+                      onTap: () => openExternalMediaUrl(item.networkUrl!),
+                    ),
                   SamesoulButton(
                     label: '打开资源库',
                     onTap: () {
@@ -1034,7 +1205,6 @@ class _LightboxDialogBodyState extends State<_LightboxDialogBody> with SingleTic
                       );
                     },
                   ),
-                  const SizedBox(width: 8),
                   SamesoulButton(
                     label: '删除',
                     onTap: () {

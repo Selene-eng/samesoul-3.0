@@ -51,6 +51,15 @@ class GeneratedMediaItem {
     required this.createdTime,
     this.durationSeconds = 6,
     this.networkUrl,
+    this.lastFrameUrl,
+    this.taskId,
+    this.arkTaskId,
+    this.status = 'succeeded',
+    this.isDraft = false,
+    this.hasAudio = true,
+    this.ratio,
+    this.resolution,
+    this.errorMessage,
     this.memoryBytes,
   });
 
@@ -62,7 +71,55 @@ class GeneratedMediaItem {
   final String createdTime;
   final int durationSeconds;
   final String? networkUrl;
+  final String? lastFrameUrl;
+  final String? taskId;
+  final String? arkTaskId;
+  final String status; // queued | running | succeeded | failed | expired
+  final bool isDraft;
+  final bool hasAudio;
+  final String? ratio;
+  final String? resolution;
+  final String? errorMessage;
   final Uint8List? memoryBytes;
+
+  bool get isPendingTask => status == 'queued' || status == 'running';
+  bool get hasPlayableVideoUrl => isVideo && networkUrl != null && networkUrl!.trim().isNotEmpty;
+
+  GeneratedMediaItem copyWith({
+    String? createdTime,
+    int? durationSeconds,
+    String? networkUrl,
+    String? lastFrameUrl,
+    String? taskId,
+    String? arkTaskId,
+    String? status,
+    bool? isDraft,
+    bool? hasAudio,
+    String? ratio,
+    String? resolution,
+    String? errorMessage,
+  }) {
+    return GeneratedMediaItem(
+      id: id,
+      isVideo: isVideo,
+      title: title,
+      prompt: prompt,
+      artPreset: artPreset,
+      createdTime: createdTime ?? this.createdTime,
+      durationSeconds: durationSeconds ?? this.durationSeconds,
+      networkUrl: networkUrl ?? this.networkUrl,
+      lastFrameUrl: lastFrameUrl ?? this.lastFrameUrl,
+      taskId: taskId ?? this.taskId,
+      arkTaskId: arkTaskId ?? this.arkTaskId,
+      status: status ?? this.status,
+      isDraft: isDraft ?? this.isDraft,
+      hasAudio: hasAudio ?? this.hasAudio,
+      ratio: ratio ?? this.ratio,
+      resolution: resolution ?? this.resolution,
+      errorMessage: errorMessage ?? this.errorMessage,
+      memoryBytes: memoryBytes,
+    );
+  }
 }
 
 class ChatFileCardAttachment {
@@ -81,6 +138,17 @@ class ChatFileCardAttachment {
   final String? contentPreview;
   final GeneratedMediaItem? linkedMedia;
   final String? linkedDocId;
+
+  ChatFileCardAttachment copyWith({GeneratedMediaItem? linkedMedia, String? sizeLabel}) {
+    return ChatFileCardAttachment(
+      fileName: fileName,
+      sizeLabel: sizeLabel ?? this.sizeLabel,
+      extension: extension,
+      contentPreview: contentPreview,
+      linkedMedia: linkedMedia ?? this.linkedMedia,
+      linkedDocId: linkedDocId,
+    );
+  }
 }
 
 class ChatMessage {

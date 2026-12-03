@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../agent/agent_runtime.dart';
 import '../config/api_config.dart';
@@ -3721,6 +3722,242 @@ class SamesoulAppState extends ChangeNotifier {
     memorySubTab = 3;
     libraryContentTab = 1;
     notifyListeners();
+  }
+
+  final Set<String> _pollingVideoTasks = <String>{};
+
+  void replaceGeneratedMediaItem(GeneratedMediaItem updated) {
+    for (int i = 0; i < generatedMediaItems.length; i++) {
+      final cur = generatedMediaItems[i];
+      if (cur.id == updated.id || (updated.taskId != null && cur.taskId == updated.taskId)) {
+        generatedMediaItems[i] = updated;
+      }
+    }
+    for (final msg in chatMessages) {
+      if (msg.standaloneMedia != null &&
+          (msg.standaloneMedia!.id == updated.id ||
+              (updated.taskId != null && msg.standaloneMedia!.taskId == updated.taskId))) {
+        msg.standaloneMedia = updated;
+      }
+      if (msg.fileAttachment?.linkedMedia != null &&
+          (msg.fileAttachment!.linkedMedia!.id == updated.id ||
+              (updated.taskId != null && msg.fileAttachment!.linkedMedia!.taskId == updated.taskId))) {
+        msg.fileAttachment = msg.fileAttachment!.copyWith(
+          linkedMedia: updated,
+          sizeLabel: updated.hasPlayableVideoUrl
+              ? '${updated.resolution ?? "720p"} · ${updated.durationSeconds}s'
+              : msg.fileAttachment!.sizeLabel,
+        );
+      }
+    }
+    notifyListeners();
+  }
+
+  /// 异步轮询火山方舟 Seedance 视频渲染进度，成功后原地将气泡切换为可播放有声 MP4
+  void startVideoTaskPolling(GeneratedMediaItem initialItem) {
+    final tid = initialItem.taskId;
+    if (tid == null || tid.isEmpty || !_pollingVideoTasks.add(tid)) return;
+
+    GeneratedMediaItem current = initialItem;
+    int ticks = 0;
+    Timer.periodic(const Duration(seconds: 4), (timer) async {
+      ticks += 1;
+      if (ticks > 240 || !backendEnabled || backendBaseUrl.trim().isEmpty) {
+        timer.cancel();
+        _pollingVideoTasks.remove(tid);
+        return;
+      }
+      try {
+        final data = await SamesoulApiClient.fetchVideoTask(
+          baseUrl: backendBaseUrl,
+          taskId: tid,
+        );
+        final status = (data['status'] ?? current.status).toString();
+        final vidUrl = data['video_url']?.toString();
+        final lfUrl = data['last_frame_url']?.toString();
+        final dur = (data['duration'] as num?)?.toInt() ?? current.durationSeconds;
+        final ratio = data['ratio']?.toString() ?? current.ratio;
+        final res = data['resolution']?.toString() ?? current.resolution;
+        final err = data['error_message']?.toString();
+        final isDraft = data['is_draft'] == true;
+
+        current = current.copyWith(
+          status: status,
+          networkUrl: (vidUrl != null && vidUrl.isNotEmpty) ? vidUrl : current.networkUrl,
+          lastFrameUrl: (lfUrl != null && lfUrl.isNotEmpty) ? lfUrl : current.lastFrameUrl,
+          durationSeconds: dur > 0 ? dur : current.durationSeconds,
+          ratio: ratio,
+          resolution: res,
+          isDraft: isDraft,
+          errorMessage: err,
+          createdTime: status == 'succeeded'
+              ? (isDraft ? '刚刚 · Seedance 样片就绪' : '刚刚 · Seedance 2.5 有声成片')
+              : (status == 'running' ? '渲染中 · Seedance 2.5' : current.createdTime),
+        );
+        replaceGeneratedMediaItem(current);
+
+        if (status == 'succeeded' || status == 'failed' || status == 'expired') {
+          timer.cancel();
+          _pollingVideoTasks.remove(tid);
+        }
+      } catch (_) {}
+    });
+  }
+
+  /// 从全模态 Seedance 视频创作面板直接提交任务并推送到主聊天流
+  Future<void> submitSeedanceStudioVideo({
+    required String prompt,
+    required String modeLabel,
+    String? omniReferenceTaskType,
+    String? firstFrameDataUrl,
+    String? lastFrameDataUrl,
+    List<String> referenceImages = const [],
+    List<String> referenceVideos = const [],
+    List<String> referenceAudios = const [],
+    String ratio = '9:16',
+    String resolution = '720p',
+    int duration = 5,
+    bool generateAudio = true,
+    bool draft = false,
+  }) async {
+    final now = DateTime.now();
+    final timeStr = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final displayText = prompt.trim().isEmpty ? '【$modeLabel】生成视频' : '【$modeLabel】${prompt.trim()}';
+
+    chatMessages.add(
+      ChatMessage(
+        isUser: true,
+        text: displayText,
+        timeSeparator: timeStr,
+        reactionEmoji: '🎬',
+      ),
+    );
+    final leadMsg = ChatMessage(
+      isUser: false,
+      text: '正在向火山方舟 Seedance 2.5 提交${draft ? " 480p 样片" : "有声视频"}任务...',
+      isPendingThinking: true,
+    );
+    chatMessages.add(leadMsg);
+    notifyListeners();
+
+    try {
+      final resp = await SamesoulApiClient.createVideoTask(
+        baseUrl: backendBaseUrl,
+        body: <String, dynamic>{
+          'session_id': 'main',
+          'prompt': prompt.trim(),
+          'omni_reference_task_type': ?omniReferenceTaskType,
+          'first_frame_url': ?firstFrameDataUrl,
+          'last_frame_url': ?lastFrameDataUrl,
+          'reference_images': referenceImages,
+          'reference_videos': referenceVideos,
+          'reference_audios': referenceAudios,
+          'ratio': ratio,
+          'resolution': resolution,
+          'duration': duration,
+          'generate_audio': generateAudio,
+          'draft': draft,
+        },
+      );
+
+      final taskId = (resp['task_id'] ?? '').toString();
+      final arkId = resp['ark_task_id']?.toString();
+      final status = (resp['status'] ?? 'queued').toString();
+      final err = resp['error_message']?.toString();
+      final shortTitle = prompt.trim().isEmpty ? modeLabel : prompt.trim();
+
+      final mediaItem = GeneratedMediaItem(
+        id: (resp['media_id'] ?? 'med_${now.millisecondsSinceEpoch}').toString(),
+        isVideo: true,
+        title: '${draft ? "Seedance 样片" : "AI 短视频"} · ${shortTitle.length > 18 ? shortTitle.substring(0, 18) : shortTitle}',
+        prompt: displayText,
+        artPreset: 'empress_heroine',
+        createdTime: status == 'failed' ? '提交异常' : '排队渲染中 · Seedance 2.5',
+        durationSeconds: (resp['duration'] as num?)?.toInt() ?? duration,
+        taskId: taskId,
+        arkTaskId: arkId,
+        status: status,
+        isDraft: draft,
+        hasAudio: generateAudio,
+        ratio: resp['ratio']?.toString() ?? ratio,
+        resolution: resp['resolution']?.toString() ?? resolution,
+        errorMessage: err,
+      );
+
+      generatedMediaItems.insert(0, mediaItem);
+      leadMsg
+        ..text = err != null && err.isNotEmpty
+            ? '任务提示：$err'
+            : '已提交 Seedance 2.5 ($modeLabel · ${mediaItem.resolution} · ${generateAudio ? "有声双声道" : "无声"})，渲染完成后下方卡片会自动播放：'
+        ..isPendingThinking = false;
+
+      chatMessages.add(ChatMessage(isUser: false, text: '', standaloneMedia: mediaItem));
+      final baseName = shortTitle.length > 8 ? shortTitle.substring(0, 8) : shortTitle;
+      chatMessages.add(
+        ChatMessage(
+          isUser: false,
+          text: '',
+          fileAttachment: ChatFileCardAttachment(
+            fileName: '$baseName.mp4',
+            sizeLabel: '${mediaItem.resolution ?? "720p"} · 渲染中',
+            extension: 'MP4',
+            linkedMedia: mediaItem,
+          ),
+        ),
+      );
+      notifyListeners();
+
+      if (mediaItem.isPendingTask) {
+        startVideoTaskPolling(mediaItem);
+      }
+    } catch (e) {
+      leadMsg
+        ..text = '创建视频任务失败：$e'
+        ..isPendingThinking = false;
+      notifyListeners();
+    }
+  }
+
+  /// 将已成功的 480p Draft 样片一键升级为 720p/1080p 正式视频
+  Future<void> promoteDraftVideoItem(GeneratedMediaItem draftItem, {String resolution = '720p'}) async {
+    final tid = draftItem.taskId;
+    if (tid == null || tid.isEmpty) return;
+    try {
+      final resp = await SamesoulApiClient.promoteDraftVideo(
+        baseUrl: backendBaseUrl,
+        taskId: tid,
+        resolution: resolution,
+      );
+      final newTaskId = (resp['task_id'] ?? '').toString();
+      final promotedMedia = GeneratedMediaItem(
+        id: (resp['media_id'] ?? 'med_${DateTime.now().millisecondsSinceEpoch}').toString(),
+        isVideo: true,
+        title: '${draftItem.title.replaceAll("样片", "正式版")} ($resolution)',
+        prompt: draftItem.prompt,
+        artPreset: draftItem.artPreset,
+        createdTime: '正式片渲染中 · $resolution',
+        durationSeconds: draftItem.durationSeconds,
+        taskId: newTaskId,
+        arkTaskId: resp['ark_task_id']?.toString(),
+        status: (resp['status'] ?? 'queued').toString(),
+        isDraft: false,
+        hasAudio: draftItem.hasAudio,
+        ratio: draftItem.ratio,
+        resolution: resolution,
+      );
+      generatedMediaItems.insert(0, promotedMedia);
+      chatMessages.add(
+        ChatMessage(
+          isUser: false,
+          text: '已基于样片提交 $resolution 正式高清视频渲染，完成后自动播放：',
+        ),
+      );
+      chatMessages.add(ChatMessage(isUser: false, text: '', standaloneMedia: promotedMedia));
+      notifyListeners();
+      if (promotedMedia.isPendingTask) {
+        startVideoTaskPolling(promotedMedia);
+      }
+    } catch (_) {}
   }
 
   Future<void> sendSideChatMessage(String text) async {
