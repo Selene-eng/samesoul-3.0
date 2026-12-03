@@ -1124,14 +1124,11 @@ class SamesoulAppState extends ChangeNotifier {
       ChatMessage(
         isUser: false,
         text: '喜欢不？想换个小动物或者别的画面也可以',
-        actionLabel: '去「资料库 · 影音内容」查看全部',
-        actionRoute: 'mem_media',
       ),
-      // 1:1 复刻截图顶部的「✦ 主动推送」+ 👍 有用 / 👎 没用 闭环反馈卡片
+      // 主动推送卡片（默认未点选，无突兀蓝字）
       ChatMessage(
         isUser: false,
         isProactivePush: true,
-        feedbackState: 'useful',
         text: '小周，你之前想建的每日英语单词推送一直没建成；现在定时任务名额空出来了。要我现在按每天 07:07、5 个单词（含释义、音标、例句和记忆提示）帮你建好吗？',
       ),
     ];

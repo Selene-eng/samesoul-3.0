@@ -4,7 +4,6 @@ import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
 import '../me/me_screens.dart';
-import '../memory/muse_resource_library_screen.dart';
 import '../work/work_screens.dart';
 import 'add_to_chat_sheet.dart';
 import 'briefing_edit_screen.dart';
@@ -37,38 +36,6 @@ class _ChatHomeTabState extends State<ChatHomeTab> {
       duration: const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
     );
-  }
-
-  void _handleRoute(BuildContext context, SamesoulAppState state, String route) {
-    switch (route) {
-      case 'for_you_feed':
-        state.setTodayPrimaryView(0);
-        state.setTab(1);
-      case 'today_approval':
-      case 'work_today':
-        state.setTodayPrimaryView(1);
-        state.setTab(1);
-      case 'task_sandbox':
-      case 'work_tasks':
-        state.setTaskViewMode(1);
-      case 'mem_docs':
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const MuseResourceLibraryScreen(initialTab: 0)),
-        );
-      case 'mem_media':
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const MuseResourceLibraryScreen(initialTab: 1)),
-        );
-      case 'mem_archive':
-        state.setMemorySubTab(0);
-      case 'mem_rec':
-        state.setMemorySubTab(1);
-      case 'mem_reports':
-        state.setMemorySubTab(2);
-      case 'skills_page':
-      case 'me_cap':
-        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SkillsMarketScreen()));
-    }
   }
 
   @override
@@ -134,9 +101,6 @@ class _ChatHomeTabState extends State<ChatHomeTab> {
                       ChatBubbleItem(
                         msg: msg,
                         theme: theme,
-                        onActionTap: msg.actionRoute == null
-                            ? null
-                            : () => _handleRoute(context, state, msg.actionRoute!),
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -897,7 +861,7 @@ class ChatBubbleItem extends StatelessWidget {
                   if (msg.richWidgetType != null)
                     DoubaoRichMessageAttachment(type: msg.richWidgetType!),
 
-                  // 1:1 复刻截图「👍 有用 | 👎 没用」主动推送闭环反馈按钮
+                  // 主动推送闭环反馈按钮（纯中性浅灰底深灰字，无突兀蓝字）
                   if (msg.isProactivePush) ...[
                     const SizedBox(height: 12),
                     Row(
@@ -910,7 +874,7 @@ class ChatBubbleItem extends StatelessWidget {
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
                             decoration: BoxDecoration(
-                              color: msg.feedbackState == 'useful' ? const Color(0xFFE8F1FF) : const Color(0xFFF3F4F6),
+                              color: msg.feedbackState == 'useful' ? const Color(0xFFE5E7EB) : const Color(0xFFF3F4F6),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Row(
@@ -919,15 +883,15 @@ class ChatBubbleItem extends StatelessWidget {
                                 Icon(
                                   msg.feedbackState == 'useful' ? Icons.thumb_up_alt_rounded : Icons.thumb_up_off_alt_rounded,
                                   size: 16,
-                                  color: msg.feedbackState == 'useful' ? const Color(0xFF0F6CF2) : const Color(0xFF4B5563),
+                                  color: msg.feedbackState == 'useful' ? const Color(0xFF111827) : const Color(0xFF4B5563),
                                 ),
                                 const SizedBox(width: 5),
                                 Text(
                                   '有用',
                                   style: TextStyle(
                                     fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: msg.feedbackState == 'useful' ? const Color(0xFF0F6CF2) : const Color(0xFF4B5563),
+                                    fontWeight: msg.feedbackState == 'useful' ? FontWeight.w700 : FontWeight.w600,
+                                    color: msg.feedbackState == 'useful' ? const Color(0xFF111827) : const Color(0xFF4B5563),
                                   ),
                                 ),
                               ],
@@ -938,29 +902,31 @@ class ChatBubbleItem extends StatelessWidget {
                         GestureDetector(
                           onTap: () {
                             state.setProactivePushFeedback(msg, false);
-                            showSamesoulToast(context, '已记录「没用」 · Dreaming 已写入防打扰观察规则');
+                            showSamesoulToast(context, '已记录「没用」 · 已写入防打扰观察规则');
                           },
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
                             decoration: BoxDecoration(
-                              color: msg.feedbackState == 'not_useful' ? const Color(0xFFFEE2E2) : const Color(0xFFF3F4F6),
+                              color: msg.feedbackState == 'not_useful' ? const Color(0xFFE5E7EB) : const Color(0xFFF3F4F6),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  Icons.thumb_down_off_alt_rounded,
+                                  msg.feedbackState == 'not_useful'
+                                      ? Icons.thumb_down_alt_rounded
+                                      : Icons.thumb_down_off_alt_rounded,
                                   size: 16,
-                                  color: msg.feedbackState == 'not_useful' ? SamesoulColors.danger : const Color(0xFF1D6FE8),
+                                  color: msg.feedbackState == 'not_useful' ? const Color(0xFF111827) : const Color(0xFF4B5563),
                                 ),
                                 const SizedBox(width: 5),
                                 Text(
                                   '没用',
                                   style: TextStyle(
                                     fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: msg.feedbackState == 'not_useful' ? SamesoulColors.danger : const Color(0xFF1D6FE8),
+                                    fontWeight: msg.feedbackState == 'not_useful' ? FontWeight.w700 : FontWeight.w600,
+                                    color: msg.feedbackState == 'not_useful' ? const Color(0xFF111827) : const Color(0xFF4B5563),
                                   ),
                                 ),
                               ],
@@ -978,7 +944,7 @@ class ChatBubbleItem extends StatelessWidget {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
                         decoration: BoxDecoration(
-                          color: SamesoulColors.brandBlueBg,
+                          color: const Color(0xFFF3F4F6),
                           borderRadius: BorderRadius.circular(SamesoulRadius.pill),
                         ),
                         child: Row(
@@ -986,10 +952,10 @@ class ChatBubbleItem extends StatelessWidget {
                           children: [
                             Text(
                               msg.actionLabel!,
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: SamesoulColors.brandBlue),
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF374151)),
                             ),
                             const SizedBox(width: 3),
-                            const Icon(Icons.arrow_forward_rounded, size: 13, color: SamesoulColors.brandBlue),
+                            const Icon(Icons.arrow_forward_rounded, size: 13, color: Color(0xFF374151)),
                           ],
                         ),
                       ),
