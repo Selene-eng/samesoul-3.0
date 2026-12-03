@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, Session, mapped_column
 from app.core.database import Base
 
@@ -135,12 +135,71 @@ class GeneratedMediaRecord(Base):
     prompt: Mapped[str] = mapped_column(Text)
     art_preset: Mapped[str] = mapped_column(String(64), default="cute_trio")
     duration_seconds: Mapped[int] = mapped_column(Integer, default=6)
-    network_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    network_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    last_frame_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    task_id: Mapped[str | None] = mapped_column(String(96), nullable=True, index=True)
+    ark_task_id: Mapped[str | None] = mapped_column(String(96), nullable=True, index=True)
+    status: Mapped[str] = mapped_column(String(32), default="succeeded")  # queued | running | succeeded | failed | expired
+    is_draft: Mapped[bool] = mapped_column(Boolean, default=False)
+    has_audio: Mapped[bool] = mapped_column(Boolean, default=True)
+    ratio: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    resolution: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_label: Mapped[str] = mapped_column(String(64), default="刚刚 · 后端生成")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now)
 
 
+class VideoGenerationTaskRecord(Base):
+    __tablename__ = "video_generation_tasks"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    ark_task_id: Mapped[str | None] = mapped_column(String(96), nullable=True, index=True)
+    media_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    session_id: Mapped[str] = mapped_column(String(64), default="main")
+    model: Mapped[str] = mapped_column(String(96), default="doubao-seedance-2-5-260628")
+    task_mode: Mapped[str] = mapped_column(String(32), default="t2v")  # t2v | i2v_first | i2v_first_last | reference | edit | extend | draft | draft_promote
+    status: Mapped[str] = mapped_column(String(32), default="queued")  # queued | running | succeeded | failed | expired
+    prompt: Mapped[str] = mapped_column(Text, default="")
+    request_payload_json: Mapped[str] = mapped_column(Text, default="{}")
+    video_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    remote_video_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    last_frame_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    duration: Mapped[int] = mapped_column(Integer, default=5)
+    ratio: Mapped[str] = mapped_column(String(24), default="9:16")
+    resolution: Mapped[str] = mapped_column(String(24), default="720p")
+    output_format: Mapped[str] = mapped_column(String(16), default="mp4")
+    generate_audio: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_draft: Mapped[bool] = mapped_column(Boolean, default=False)
+    draft_source_ark_id: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now)
+
+
+def ensure_media_schema_columns(db: Session) -> None:
+    """无损幂等补齐已有 SQLite 表 generated_media 的新增 Seedance 字段。"""
+    alter_stmts = [
+        "ALTER TABLE generated_media ADD COLUMN last_frame_url VARCHAR(1024)",
+        "ALTER TABLE generated_media ADD COLUMN task_id VARCHAR(96)",
+        "ALTER TABLE generated_media ADD COLUMN ark_task_id VARCHAR(96)",
+        "ALTER TABLE generated_media ADD COLUMN status VARCHAR(32) DEFAULT 'succeeded'",
+        "ALTER TABLE generated_media ADD COLUMN is_draft BOOLEAN DEFAULT 0",
+        "ALTER TABLE generated_media ADD COLUMN has_audio BOOLEAN DEFAULT 1",
+        "ALTER TABLE generated_media ADD COLUMN ratio VARCHAR(24)",
+        "ALTER TABLE generated_media ADD COLUMN resolution VARCHAR(24)",
+        "ALTER TABLE generated_media ADD COLUMN error_message TEXT",
+    ]
+    for stmt in alter_stmts:
+        try:
+            db.execute(text(stmt))
+            db.commit()
+        except Exception:
+            db.rollback()
+
+
 def seed_default_data(db: Session) -> None:
+    ensure_media_schema_columns(db)
     if db.get(UserProfile, "default_user") is not None:
         return
 

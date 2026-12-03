@@ -1,0 +1,483 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+import threading
+import time
+from typing import Any
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from app.core.config import settings
+from app.core.database import SessionLocal
+from app.models.entities import GeneratedMediaRecord, VideoGenerationTaskRecord
+from app.schemas.api_schemas import GeneratedMediaSchema, VideoTaskResponseSchema
+from app.services.seedance_validator import SeedanceValidationError, normalize_seedance_payload
+
+_ACTIVE_POLLERS: set[str] = set()
+_POLLER_LOCK = threading.Lock()
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def resolve_ark_api_key(override_key: str | None = None) -> str:
+    return (override_key or settings.ark_api_key or settings.llm_api_key or "").strip()
+
+
+def _friendly_ark_error(raw_err: str) -> str:
+    lower = raw_err.lower()
+    if any(k in raw_err for k in ("人脸", "肖像")) or any(k in lower for k in ("portrait", "face")):
+        return "火山方舟合规限制：Seedance 2.5/2.0 不支持直接上传未授权真人人脸参考图或视频，请改用虚拟形象、风景器物图或纯文本提示词。"
+    if any(k in lower for k in ("modelnotopen", "notactivated", "not open")):
+        return f"当前账号尚未在火山方舟控制台开通该 Seedance 模型服务（原始返回：{raw_err[:140]}）。"
+    if any(k in lower for k in ("overdue", "insufficient", "balance", "arrears")):
+        return f"火山方舟账户余额或专属资源包不足（需余额 > 200 元或开通资源包，原始返回：{raw_err[:140]}）。"
+    return raw_err[:260]
+
+
+def _download_to_media_store(url: str, subdir: str, filename: str) -> str | None:
+    if not url or not url.startswith(("http://", "https://")):
+        return None
+    target_path = settings.media_store_dir / subdir / filename
+    try:
+        with httpx.Client(timeout=60.0, follow_redirects=True) as client:
+            resp = client.get(url)
+            resp.raise_for_status()
+            target_path.write_bytes(resp.content)
+        base = settings.public_server_base_url.rstrip("/")
+        return f"{base}/media/{subdir}/{filename}"
+    except Exception:
+        return None
+
+
+def _sync_ark_task_dict_to_db(
+    db: Session,
+    task_rec: VideoGenerationTaskRecord,
+    ark_data: dict[str, Any],
+) -> None:
+    status = str(ark_data.get("status") or task_rec.status).lower()
+    task_rec.status = status
+    task_rec.updated_at = _utc_now()
+
+    if ark_data.get("duration") is not None:
+        try:
+            d_val = int(ark_data["duration"])
+            if d_val > 0:
+                task_rec.duration = d_val
+        except (TypeError, ValueError):
+            pass
+
+    if ark_data.get("ratio"):
+        task_rec.ratio = str(ark_data["ratio"])
+    if ark_data.get("resolution"):
+        task_rec.resolution = str(ark_data["resolution"])
+
+    usage = ark_data.get("usage") or {}
+    if isinstance(usage, dict) and usage.get("completion_tokens"):
+        task_rec.completion_tokens = int(usage["completion_tokens"])
+
+    media_rec = db.get(GeneratedMediaRecord, task_rec.media_id) if task_rec.media_id else None
+
+    if status == "succeeded":
+        content_obj = ark_data.get("content") or {}
+        remote_vid = content_obj.get("video_url") or content_obj.get("file_url")
+        remote_lf = content_obj.get("last_frame_url")
+        if remote_vid:
+            task_rec.remote_video_url = str(remote_vid)
+            ext = "mov" if task_rec.output_format == "mov" else "mp4"
+            local_vid = _download_to_media_store(str(remote_vid), "videos", f"{task_rec.id}.{ext}")
+            task_rec.video_url = local_vid or str(remote_vid)
+        if remote_lf:
+            local_lf = _download_to_media_store(str(remote_lf), "frames", f"{task_rec.id}.jpg")
+            task_rec.last_frame_url = local_lf or str(remote_lf)
+
+        if media_rec is not None:
+            media_rec.status = "succeeded"
+            media_rec.network_url = task_rec.video_url
+            media_rec.last_frame_url = task_rec.last_frame_url
+            media_rec.duration_seconds = max(1, task_rec.duration)
+            media_rec.ratio = task_rec.ratio
+            media_rec.resolution = task_rec.resolution
+            media_rec.created_label = (
+                "刚刚 · Seedance 样片" if task_rec.is_draft else "刚刚 · Seedance 2.5 生成"
+            )
+    elif status in ("failed", "expired"):
+        err_obj = ark_data.get("error")
+        err_str = (
+            f"{err_obj.get('code', '')}: {err_obj.get('message', '')}"
+            if isinstance(err_obj, dict)
+            else str(err_obj or f"任务状态：{status}")
+        )
+        friendly = _friendly_ark_error(err_str)
+        task_rec.error_message = friendly
+        if media_rec is not None:
+            media_rec.status = status
+            media_rec.error_message = friendly
+    else:
+        if media_rec is not None:
+            media_rec.status = status
+
+    db.commit()
+
+
+def _poll_ark_video_task_worker(local_task_id: str, ark_task_id: str, api_key: str) -> None:
+    try:
+        url = f"{settings.ark_base_url.rstrip('/')}/contents/generations/tasks/{ark_task_id}"
+        headers = {"Authorization": f"Bearer {api_key}"}
+        deadline = time.monotonic() + 25 * 60
+        attempt = 0
+
+        while time.monotonic() < deadline:
+            attempt += 1
+            sleep_sec = 4.0 if attempt <= 8 else 7.0
+            time.sleep(sleep_sec)
+            try:
+                with httpx.Client(timeout=20.0) as client:
+                    resp = client.get(url, headers=headers)
+                    if resp.status_code >= 400:
+                        continue
+                    ark_data = resp.json()
+            except Exception:
+                continue
+
+            with SessionLocal() as db:
+                rec = db.get(VideoGenerationTaskRecord, local_task_id)
+                if rec is None:
+                    return
+                _sync_ark_task_dict_to_db(db, rec, ark_data)
+                if rec.status in ("succeeded", "failed", "expired"):
+                    return
+    finally:
+        with _POLLER_LOCK:
+            _ACTIVE_POLLERS.discard(local_task_id)
+
+
+def _ensure_background_poller(local_task_id: str, ark_task_id: str, api_key: str) -> None:
+    if not ark_task_id or not api_key:
+        return
+    with _POLLER_LOCK:
+        if local_task_id in _ACTIVE_POLLERS:
+            return
+        _ACTIVE_POLLERS.add(local_task_id)
+    t = threading.Thread(
+        target=_poll_ark_video_task_worker,
+        args=(local_task_id, ark_task_id, api_key),
+        daemon=True,
+        name=f"seedance-poll-{local_task_id}",
+    )
+    t.start()
+
+
+def task_record_to_schema(rec: VideoGenerationTaskRecord) -> VideoTaskResponseSchema:
+    return VideoTaskResponseSchema(
+        task_id=rec.id,
+        ark_task_id=rec.ark_task_id,
+        media_id=rec.media_id,
+        model=rec.model,
+        task_mode=rec.task_mode,
+        status=rec.status,
+        prompt=rec.prompt,
+        video_url=rec.video_url,
+        last_frame_url=rec.last_frame_url,
+        duration=rec.duration,
+        ratio=rec.ratio,
+        resolution=rec.resolution,
+        output_format=rec.output_format,
+        generate_audio=rec.generate_audio,
+        is_draft=rec.is_draft,
+        completion_tokens=rec.completion_tokens,
+        error_message=rec.error_message,
+    )
+
+
+def media_record_to_schema(rec: GeneratedMediaRecord) -> GeneratedMediaSchema:
+    return GeneratedMediaSchema(
+        id=rec.id,
+        is_video=rec.is_video,
+        title=rec.title,
+        prompt=rec.prompt,
+        art_preset=rec.art_preset,
+        created_time=rec.created_label,
+        duration_seconds=rec.duration_seconds,
+        network_url=rec.network_url,
+        last_frame_url=rec.last_frame_url,
+        task_id=rec.task_id,
+        ark_task_id=rec.ark_task_id,
+        status=rec.status or "succeeded",
+        is_draft=bool(rec.is_draft),
+        has_audio=bool(rec.has_audio),
+        ratio=rec.ratio,
+        resolution=rec.resolution,
+        error_message=rec.error_message,
+    )
+
+
+def submit_seedance_video_task(
+    db: Session,
+    *,
+    session_id: str = "main",
+    prompt: str = "",
+    art_preset: str = "empress_heroine",
+    requested_model: str | None = None,
+    first_frame_url: str | None = None,
+    last_frame_url: str | None = None,
+    reference_images: list[str] | None = None,
+    reference_videos: list[str] | None = None,
+    reference_audios: list[str] | None = None,
+    draft_task_id: str | None = None,
+    omni_reference_task_type: str | None = None,
+    resolution: str | None = None,
+    ratio: str | None = None,
+    duration: int | None = None,
+    generate_audio: bool | None = None,
+    watermark: bool | None = None,
+    output_format: str = "mp4",
+    return_last_frame: bool = True,
+    draft: bool = False,
+    enable_web_search: bool = False,
+    priority: int = 0,
+    user_id: str = "default_user",
+    override_api_key: str | None = None,
+) -> tuple[VideoGenerationTaskRecord, GeneratedMediaRecord]:
+    """
+    创建火山方舟 Seedance 2.5 / 2.0 异步视频生成任务：
+    1. 执行参数强校验与自动归一化；
+    2. 自动按模型优先级链调用 `POST /contents/generations/tasks`；
+    3. 持久化任务表与影音库记录，并启动后台非阻塞轮询下载器。
+    """
+    ts = int(time.time() * 1000)
+    local_task_id = f"vtask_{ts}"
+    media_id = f"med_{ts}"
+
+    res_val = resolution or settings.seedance_default_resolution
+    ratio_val = ratio or settings.seedance_default_ratio
+    dur_val = duration if duration is not None else settings.seedance_default_duration
+    aud_val = generate_audio if generate_audio is not None else settings.seedance_default_audio
+    wm_val = watermark if watermark is not None else settings.seedance_default_watermark
+
+    callback = (
+        f"{settings.public_webhook_base_url.rstrip('/')}/v1/webhooks/ark/seedance"
+        if settings.public_webhook_base_url.strip()
+        else None
+    )
+
+    candidates: list[str] = []
+    for m in [
+        requested_model or settings.seedance_model,
+        *[x.strip() for x in settings.seedance_fallback_models.split(",") if x.strip()],
+    ]:
+        if m and m not in candidates:
+            candidates.append(m)
+
+    api_key = resolve_ark_api_key(override_api_key)
+
+    # 先对首选模型做一次同步护栏校验（若违反互斥规则立即向调用方报错）
+    chosen_model = candidates[0]
+    chosen_payload, inferred_mode = normalize_seedance_payload(
+        model=chosen_model,
+        prompt=prompt,
+        first_frame_url=first_frame_url,
+        last_frame_url=last_frame_url,
+        reference_images=reference_images,
+        reference_videos=reference_videos,
+        reference_audios=reference_audios,
+        draft_task_id=draft_task_id,
+        omni_reference_task_type=omni_reference_task_type,
+        resolution=res_val,
+        ratio=ratio_val,
+        duration=dur_val,
+        generate_audio=aud_val,
+        watermark=wm_val,
+        output_format=output_format,
+        return_last_frame=return_last_frame,
+        draft=draft,
+        enable_web_search=enable_web_search,
+        callback_url=callback,
+        priority=priority,
+        user_id=user_id,
+    )
+
+    ark_task_id: str | None = None
+    last_error: str | None = None
+
+    if api_key:
+        create_url = f"{settings.ark_base_url.rstrip('/')}/contents/generations/tasks"
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        }
+        for cand_model in candidates:
+            try:
+                cand_payload, cand_mode = normalize_seedance_payload(
+                    model=cand_model,
+                    prompt=prompt,
+                    first_frame_url=first_frame_url,
+                    last_frame_url=last_frame_url,
+                    reference_images=reference_images,
+                    reference_videos=reference_videos,
+                    reference_audios=reference_audios,
+                    draft_task_id=draft_task_id,
+                    omni_reference_task_type=omni_reference_task_type,
+                    resolution=res_val,
+                    ratio=ratio_val,
+                    duration=dur_val,
+                    generate_audio=aud_val,
+                    watermark=wm_val,
+                    output_format=output_format,
+                    return_last_frame=return_last_frame,
+                    draft=draft,
+                    enable_web_search=enable_web_search,
+                    callback_url=callback,
+                    priority=priority,
+                    user_id=user_id,
+                )
+                with httpx.Client(timeout=25.0) as client:
+                    resp = client.post(create_url, headers=headers, json=cand_payload)
+                if resp.status_code in (200, 201):
+                    resp_json = resp.json()
+                    ark_task_id = str(resp_json.get("id") or "").strip() or None
+                    chosen_model = cand_model
+                    chosen_payload = cand_payload
+                    inferred_mode = cand_mode
+                    last_error = None
+                    break
+                err_txt = resp.text
+                last_error = _friendly_ark_error(err_txt)
+                # 若仅因当前型号未开通或不存在，继续尝试链中下一款 Seedance 模型
+                if any(
+                    code in err_txt.lower()
+                    for code in ("modelnotopen", "notactivated", "notfound", "invalidendpointormodel")
+                ):
+                    continue
+                break
+            except SeedanceValidationError:
+                raise
+            except Exception as exc:
+                last_error = str(exc)
+                break
+
+    display_prompt = prompt.strip() or (f"样片转正式片 ({draft_task_id})" if draft_task_id else "Seedance 视频创作")
+    init_status = "queued" if ark_task_id else ("failed" if last_error else "succeeded")
+
+    task_rec = VideoGenerationTaskRecord(
+        id=local_task_id,
+        ark_task_id=ark_task_id,
+        media_id=media_id,
+        session_id=session_id,
+        model=chosen_model,
+        task_mode=inferred_mode,
+        status=init_status,
+        prompt=display_prompt,
+        request_payload_json=json.dumps(chosen_payload, ensure_ascii=False),
+        duration=int(chosen_payload.get("duration", 5)) if int(chosen_payload.get("duration", 5)) > 0 else 6,
+        ratio=str(chosen_payload.get("ratio", "9:16")),
+        resolution=str(chosen_payload.get("resolution", "720p")),
+        output_format=str(chosen_payload.get("output_format", "mp4")),
+        generate_audio=bool(chosen_payload.get("generate_audio", True)),
+        is_draft=bool(chosen_payload.get("draft", False)),
+        draft_source_ark_id=draft_task_id,
+        error_message=last_error,
+    )
+
+    media_rec = GeneratedMediaRecord(
+        id=media_id,
+        is_video=True,
+        title=f"{'Seedance 样片' if task_rec.is_draft else 'AI 短视频'} · {display_prompt[:28]}",
+        prompt=display_prompt,
+        art_preset=art_preset,
+        duration_seconds=max(4, task_rec.duration),
+        network_url=None,
+        task_id=local_task_id,
+        ark_task_id=ark_task_id,
+        status=init_status if ark_task_id else "succeeded",
+        is_draft=task_rec.is_draft,
+        has_audio=task_rec.generate_audio,
+        ratio=task_rec.ratio,
+        resolution=task_rec.resolution,
+        error_message=last_error,
+        created_label="生成中 · Seedance 2.5" if ark_task_id else "刚刚 · 本地预览兜底",
+    )
+
+    db.add(task_rec)
+    db.add(media_rec)
+    db.commit()
+
+    if ark_task_id and api_key:
+        _ensure_background_poller(local_task_id, ark_task_id, api_key)
+
+    return task_rec, media_rec
+
+
+def refresh_seedance_task_once(
+    db: Session,
+    task_id_or_ark_id: str,
+    override_api_key: str | None = None,
+) -> VideoGenerationTaskRecord | None:
+    """查询单个视频任务状态；若仍在排队/运行中则即时向方舟拉取一次最新状态。"""
+    rec = db.get(VideoGenerationTaskRecord, task_id_or_ark_id)
+    if rec is None:
+        rec = db.scalar(
+            select(VideoGenerationTaskRecord).where(VideoGenerationTaskRecord.ark_task_id == task_id_or_ark_id)
+        )
+    if rec is None:
+        return None
+
+    api_key = resolve_ark_api_key(override_api_key)
+    if rec.ark_task_id and api_key and rec.status in ("queued", "running"):
+        try:
+            url = f"{settings.ark_base_url.rstrip('/')}/contents/generations/tasks/{rec.ark_task_id}"
+            with httpx.Client(timeout=12.0) as client:
+                resp = client.get(url, headers={"Authorization": f"Bearer {api_key}"})
+                if resp.status_code == 200:
+                    _sync_ark_task_dict_to_db(db, rec, resp.json())
+        except Exception:
+            pass
+        if rec.status in ("queued", "running"):
+            _ensure_background_poller(rec.id, rec.ark_task_id, api_key)
+    return rec
+
+
+def apply_ark_webhook_payload(db: Session, payload: dict[str, Any]) -> bool:
+    """接收火山方舟 callback_url 异步回调通知（5 秒内幂等更新状态）。"""
+    ark_id = str(payload.get("id") or "").strip()
+    if not ark_id:
+        return False
+    rec = db.scalar(select(VideoGenerationTaskRecord).where(VideoGenerationTaskRecord.ark_task_id == ark_id))
+    if rec is None:
+        return False
+    _sync_ark_task_dict_to_db(db, rec, payload)
+    return True
+
+
+def generate_seedream_image(prompt: str, override_api_key: str | None = None) -> str | None:
+    """调用火山方舟 Seedream 接口生成真实高清图片并落盘至 `/media/images/`。"""
+    api_key = (override_api_key or settings.media_image_api_key or settings.ark_api_key or "").strip()
+    api_url = settings.media_image_api_url.strip()
+    if not api_key or not api_url:
+        return None
+    try:
+        with httpx.Client(timeout=28.0) as client:
+            resp = client.post(
+                api_url,
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+                json={
+                    "model": settings.media_image_model,
+                    "prompt": prompt,
+                    "size": "1024x1024",
+                    "watermark": False,
+                },
+            )
+            if resp.status_code != 200:
+                return None
+            data = resp.json().get("data") or []
+            if not data:
+                return None
+            img_url = data[0].get("url")
+            if not img_url:
+                return None
+            fname = f"img_{int(time.time() * 1000)}.jpg"
+            return _download_to_media_store(str(img_url), "images", fname) or str(img_url)
+    except Exception:
+        return None

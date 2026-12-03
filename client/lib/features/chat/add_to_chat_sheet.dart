@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../core/state/app_state.dart';
@@ -81,7 +82,7 @@ Future<void> showAddToChatSheet(BuildContext context, SamesoulAppState state) {
               child: Divider(height: 1, thickness: 0.8, color: Color(0xFFEAECEF)),
             ),
 
-            // 第二组：上传文件
+            // 第二组：上传文件 & AI 全模态视频创作 (Seedance 2.5)
             _AddSheetRow(
               icon: const Icon(Icons.folder_outlined, size: 23, color: Color(0xFF1F2329)),
               title: '上传文件',
@@ -92,6 +93,15 @@ Future<void> showAddToChatSheet(BuildContext context, SamesoulAppState state) {
                   state.setTab(0);
                   await state.sendPickedAttachmentTurn(picked, intentKind: 'upload_file');
                 }
+              },
+            ),
+            _AddSheetRow(
+              icon: const Icon(Icons.movie_creation_outlined, size: 23, color: Color(0xFF1F2329)),
+              title: 'AI 视频创作',
+              subtitle: '文生有声视频 · 首尾帧 · 多图/音频参考 · 视频编辑与延长',
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                showSeedanceVideoStudioSheet(context, state);
               },
             ),
 
@@ -652,4 +662,582 @@ class _AttachmentSheetPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// 火山方舟 Seedance 2.5 全模态视频创作工作台抽屉
+Future<void> showSeedanceVideoStudioSheet(BuildContext context, SamesoulAppState state) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    ),
+    builder: (_) => _SeedanceStudioSheetBody(state: state),
+  );
+}
+
+class _SeedanceStudioSheetBody extends StatefulWidget {
+  const _SeedanceStudioSheetBody({required this.state});
+  final SamesoulAppState state;
+
+  @override
+  State<_SeedanceStudioSheetBody> createState() => _SeedanceStudioSheetBodyState();
+}
+
+class _SeedanceStudioSheetBodyState extends State<_SeedanceStudioSheetBody> {
+  final TextEditingController _promptCtrl = TextEditingController(
+    text: '电影质感暗红金色镜头，红衣女主回眸直视镜头说："这一局，由我开场。" 微风吹动发丝与烛火。',
+  );
+  final TextEditingController _refVideoUrlCtrl = TextEditingController();
+
+  int _modeIndex = 0; // 0: 文生视频 | 1: 首尾帧图生视频 | 2: 全模态参考 | 3: 视频编辑/延长
+  String _editOrExtend = 'edit'; // 'edit' | 'extend'
+  String _ratio = '9:16';
+  String _resolution = '720p';
+  int _duration = 5;
+  bool _generateAudio = true;
+  bool _draftMode = false;
+
+  String? _firstFrameDataUrl;
+  String? _firstFrameName;
+  String? _lastFrameDataUrl;
+  String? _lastFrameName;
+  final List<(String name, String dataUrl)> _refImages = [];
+  final List<(String name, String dataUrl)> _refAudios = [];
+
+  @override
+  void dispose() {
+    _promptCtrl.dispose();
+    _refVideoUrlCtrl.dispose();
+    super.dispose();
+  }
+
+  String? _toImageDataUrl(PickedChatAttachment p) {
+    if (p.dataUrl != null && p.dataUrl!.startsWith('data:image/')) return p.dataUrl;
+    if (p.bytes != null && p.bytes!.isNotEmpty) {
+      final ext = p.extension.toLowerCase() == 'jpg' ? 'jpeg' : p.extension.toLowerCase();
+      return 'data:image/$ext;base64,${base64Encode(p.bytes!)}';
+    }
+    return null;
+  }
+
+  String? _toAudioDataUrl(PickedChatAttachment p) {
+    if (p.bytes != null && p.bytes!.isNotEmpty) {
+      final ext = p.extension.toLowerCase() == 'wav' ? 'wav' : 'mp3';
+      return 'data:audio/$ext;base64,${base64Encode(p.bytes!)}';
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool lockAdaptiveRatio = _modeIndex == 1 || _modeIndex == 3;
+    final bool lockEditDuration = _modeIndex == 3 && _editOrExtend == 'edit';
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 12, 20, MediaQuery.viewInsetsOf(context).bottom + 20),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4.5,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD1D5DB),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'AI 全模态有声视频创作',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF111827)),
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () => Navigator.pop(context),
+                    child: const Icon(Icons.close_rounded, size: 22, color: Color(0xFF6B7280)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // 4 大模式切换
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final entry in const [
+                      (0, '文生视频'),
+                      (1, '首帧 / 首尾帧'),
+                      (2, '全模态参考 (图+音)'),
+                      (3, '视频编辑 / 延长'),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: GestureDetector(
+                          onTap: () => setState(() => _modeIndex = entry.$1),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7.5),
+                            decoration: BoxDecoration(
+                              color: _modeIndex == entry.$1 ? const Color(0xFF111827) : const Color(0xFFF3F4F6),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              entry.$2,
+                              style: TextStyle(
+                                fontSize: 12.8,
+                                fontWeight: FontWeight.w600,
+                                color: _modeIndex == entry.$1 ? Colors.white : const Color(0xFF374151),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // 模式专属素材上传区
+              if (_modeIndex == 1) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: _StudioUploadBox(
+                        label: _firstFrameName ?? '+ 选择首帧图片 (必填)',
+                        filled: _firstFrameDataUrl != null,
+                        onTap: () async {
+                          final p = await pickNativeAttachment(accept: 'image/*');
+                          if (p != null) {
+                            final url = _toImageDataUrl(p);
+                            if (url != null) {
+                              setState(() {
+                                _firstFrameDataUrl = url;
+                                _firstFrameName = p.name;
+                              });
+                            }
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _StudioUploadBox(
+                        label: _lastFrameName ?? '+ 选择尾帧图片 (选填)',
+                        filled: _lastFrameDataUrl != null,
+                        onTap: () async {
+                          final p = await pickNativeAttachment(accept: 'image/*');
+                          if (p != null) {
+                            final url = _toImageDataUrl(p);
+                            if (url != null) {
+                              setState(() {
+                                _lastFrameDataUrl = url;
+                                _lastFrameName = p.name;
+                              });
+                            }
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  '注：Seedance 2.5 首尾帧生视频自动保持首帧宽高比 (adaptive)；请勿上传未授权真人人脸照。',
+                  style: TextStyle(fontSize: 11.5, color: Color(0xFF6B7280)),
+                ),
+                const SizedBox(height: 10),
+              ] else if (_modeIndex == 2) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: _StudioUploadBox(
+                        label: '+ 添加参考图 (${_refImages.length}/10)',
+                        filled: _refImages.isNotEmpty,
+                        onTap: () async {
+                          final p = await pickNativeAttachment(accept: 'image/*');
+                          if (p != null) {
+                            final url = _toImageDataUrl(p);
+                            if (url != null && _refImages.length < 10) {
+                              setState(() => _refImages.add((p.name, url)));
+                            }
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _StudioUploadBox(
+                        label: '+ 添加参考音频 (${_refAudios.length}/5)',
+                        filled: _refAudios.isNotEmpty,
+                        onTap: () async {
+                          final p = await pickNativeAttachment(accept: '.mp3,.wav,audio/*');
+                          if (p != null) {
+                            final url = _toAudioDataUrl(p);
+                            if (url != null && _refAudios.length < 5) {
+                              setState(() => _refAudios.add((p.name, url)));
+                            }
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                if (_refImages.isNotEmpty || _refAudios.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (int i = 0; i < _refImages.length; i++)
+                        _RemovableChip(
+                          text: '@图像${i + 1}: ${_refImages[i].$1}',
+                          onRemove: () => setState(() => _refImages.removeAt(i)),
+                        ),
+                      for (int i = 0; i < _refAudios.length; i++)
+                        _RemovableChip(
+                          text: '@音频${i + 1}: ${_refAudios[i].$1}',
+                          onRemove: () => setState(() => _refAudios.removeAt(i)),
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 10),
+              ] else if (_modeIndex == 3) ...[
+                Row(
+                  children: [
+                    for (final sub in const [('edit', '视频画面/声音编辑'), ('extend', '镜头向后延长')])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: GestureDetector(
+                          onTap: () => setState(() => _editOrExtend = sub.$1),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: _editOrExtend == sub.$1 ? const Color(0xFFE5E7EB) : const Color(0xFFF9FAFB),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: _editOrExtend == sub.$1 ? const Color(0xFF111827) : const Color(0xFFE5E7EB),
+                              ),
+                            ),
+                            child: Text(
+                              sub.$2,
+                              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF111827)),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _refVideoUrlCtrl,
+                  style: const TextStyle(fontSize: 13.5),
+                  decoration: InputDecoration(
+                    hintText: '输入待编辑/延长视频公网 URL（留空则默认复用上一条刚生成的视频）',
+                    filled: true,
+                    fillColor: const Color(0xFFF9FAFB),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+
+              // 提示词输入框
+              TextField(
+                controller: _promptCtrl,
+                maxLines: 3,
+                style: const TextStyle(fontSize: 14, height: 1.45),
+                decoration: InputDecoration(
+                  hintText: '描述画面运镜、光影与动作；人物对白请放在双引号 "" 内以生成同步人声...',
+                  filled: true,
+                  fillColor: const Color(0xFFF9FAFB),
+                  contentPadding: const EdgeInsets.all(12),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: Color(0xFFE5E7EB)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // 比例与时长选项
+              Row(
+                children: [
+                  const Text('比例：', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF374151))),
+                  for (final r in const ['9:16', '16:9', '1:1', 'adaptive'])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: GestureDetector(
+                        onTap: lockAdaptiveRatio ? null : () => setState(() => _ratio = r),
+                        child: Opacity(
+                          opacity: (lockAdaptiveRatio && r != 'adaptive') ? 0.35 : 1.0,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: (lockAdaptiveRatio ? r == 'adaptive' : _ratio == r)
+                                  ? const Color(0xFF111827)
+                                  : const Color(0xFFF3F4F6),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              r,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: (lockAdaptiveRatio ? r == 'adaptive' : _ratio == r)
+                                    ? Colors.white
+                                    : const Color(0xFF374151),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+
+              Row(
+                children: [
+                  const Text('时长：', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF374151))),
+                  for (final d in const [(5, '5s'), (10, '10s'), (15, '15s'), (-1, '智能')])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: GestureDetector(
+                        onTap: lockEditDuration ? null : () => setState(() => _duration = d.$1),
+                        child: Opacity(
+                          opacity: (lockEditDuration && d.$1 != -1) ? 0.35 : 1.0,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: (lockEditDuration ? d.$1 == -1 : _duration == d.$1)
+                                  ? const Color(0xFF111827)
+                                  : const Color(0xFFF3F4F6),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              d.$2,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: (lockEditDuration ? d.$1 == -1 : _duration == d.$1)
+                                    ? Colors.white
+                                    : const Color(0xFF374151),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  const Spacer(),
+                  for (final res in const ['720p', '1080p'])
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: GestureDetector(
+                        onTap: _draftMode ? null : () => setState(() => _resolution = res),
+                        child: Opacity(
+                          opacity: _draftMode ? 0.4 : 1.0,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: (!_draftMode && _resolution == res)
+                                  ? const Color(0xFF111827)
+                                  : const Color(0xFFF3F4F6),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              res,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: (!_draftMode && _resolution == res) ? Colors.white : const Color(0xFF374151),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+
+              // 有声视频开关 & 480p 样片省费预览开关
+              Row(
+                children: [
+                  FilterChip(
+                    label: const Text('有声视频 (双声道)', style: TextStyle(fontSize: 12.5)),
+                    selected: _generateAudio,
+                    selectedColor: const Color(0xFFE5E7EB),
+                    checkmarkColor: const Color(0xFF111827),
+                    onSelected: (v) => setState(() => _generateAudio = v),
+                  ),
+                  const SizedBox(width: 8),
+                  FilterChip(
+                    label: const Text('480p 样片预览 (省额度)', style: TextStyle(fontSize: 12.5)),
+                    selected: _draftMode,
+                    selectedColor: const Color(0xFFE5E7EB),
+                    checkmarkColor: const Color(0xFF111827),
+                    onSelected: (v) => setState(() => _draftMode = v),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF111827),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: () {
+                    final prompt = _promptCtrl.text.trim();
+                    final refVidUrl = _refVideoUrlCtrl.text.trim();
+                    Navigator.pop(context);
+                    widget.state.setTab(0);
+                    if (_modeIndex == 3 && refVidUrl.isEmpty) {
+                      // 复用对话流上一条云端视频进行编辑或延长
+                      widget.state.sendChatMessage(
+                        _editOrExtend == 'edit' ? '视频编辑：$prompt' : '延长视频：$prompt',
+                      );
+                      return;
+                    }
+                    final modeName = switch (_modeIndex) {
+                      1 => _lastFrameDataUrl != null ? '首尾帧图生视频' : '首帧图生视频',
+                      2 => '全模态参考生视频',
+                      3 => _editOrExtend == 'edit' ? '视频编辑' : '视频延长',
+                      _ => '文生视频',
+                    };
+                    widget.state.submitSeedanceStudioVideo(
+                      prompt: prompt,
+                      modeLabel: modeName,
+                      omniReferenceTaskType: _modeIndex == 2
+                          ? 'reference'
+                          : (_modeIndex == 3 ? _editOrExtend : null),
+                      firstFrameDataUrl: _modeIndex == 1 ? _firstFrameDataUrl : null,
+                      lastFrameDataUrl: _modeIndex == 1 ? _lastFrameDataUrl : null,
+                      referenceImages: _modeIndex == 2 ? _refImages.map((e) => e.$2).toList() : const [],
+                      referenceVideos: (_modeIndex == 3 && refVidUrl.isNotEmpty) ? [refVidUrl] : const [],
+                      referenceAudios: _modeIndex == 2 ? _refAudios.map((e) => e.$2).toList() : const [],
+                      ratio: lockAdaptiveRatio ? 'adaptive' : _ratio,
+                      resolution: _draftMode ? '480p' : _resolution,
+                      duration: lockEditDuration ? -1 : _duration,
+                      generateAudio: _generateAudio,
+                      draft: _draftMode,
+                    );
+                  },
+                  child: Text(
+                    _draftMode ? '提交 480p 样片生成任务' : '立即生成 Seedance 2.5 有声视频',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StudioUploadBox extends StatelessWidget {
+  const _StudioUploadBox({
+    required this.label,
+    required this.filled,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool filled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        decoration: BoxDecoration(
+          color: filled ? const Color(0xFFF3F4F6) : const Color(0xFFF9FAFB),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: filled ? const Color(0xFF111827) : const Color(0xFFD1D5DB),
+          ),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: filled ? FontWeight.w700 : FontWeight.w500,
+            color: const Color(0xFF111827),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RemovableChip extends StatelessWidget {
+  const _RemovableChip({required this.text, required this.onRemove});
+  final String text;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF3F4F6),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 160),
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11.5, color: Color(0xFF374151)),
+            ),
+          ),
+          const SizedBox(width: 4),
+          GestureDetector(
+            onTap: onRemove,
+            child: const Icon(Icons.close_rounded, size: 14, color: Color(0xFF6B7280)),
+          ),
+        ],
+      ),
+    );
+  }
 }

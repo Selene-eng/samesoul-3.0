@@ -329,10 +329,19 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
         if det is not None:
             return det
 
-        # 3) 云端大模型（若配置了 LLM_API_KEY）
-        api_key = (state.get("llm_api_key") or "").strip()
+        # 3) 云端大模型（若配置了 LLM_API_KEY 或 ARK_API_KEY，自动关闭慢思考以实现毫秒级首响）
+        api_key = (state.get("llm_api_key") or settings.ark_api_key or "").strip()
         if api_key:
             try:
+                req_json: dict[str, Any] = {
+                    "model": state["llm_model"],
+                    "messages": state["openai_messages"],
+                    "tools": state["openai_tools"],
+                    "tool_choice": "auto",
+                    "temperature": 0.5,
+                }
+                if "volces.com" in state["llm_base_url"]:
+                    req_json["thinking"] = {"type": "disabled"}
                 with httpx.Client(timeout=26.0) as client:
                     resp = client.post(
                         state["llm_base_url"],
@@ -340,13 +349,7 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
                             "Content-Type": "application/json",
                             "Authorization": f"Bearer {api_key}",
                         },
-                        json={
-                            "model": state["llm_model"],
-                            "messages": state["openai_messages"],
-                            "tools": state["openai_tools"],
-                            "tool_choice": "auto",
-                            "temperature": 0.5,
-                        },
+                        json=req_json,
                     )
                     resp.raise_for_status()
                     data = resp.json()
@@ -470,7 +473,7 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
 
         # 若非延后流式且仍为空，执行回退合成
         if not state.get("defer_live_ollama_stream") and not final_reply:
-            api_key = (state.get("llm_api_key") or "").strip()
+            api_key = (state.get("llm_api_key") or settings.ark_api_key or "").strip()
             if logs and api_key:
                 try:
                     tool_summary_text = "\n".join(f"- {lg.tool_name}: {lg.result_summary}" for lg in logs)
@@ -481,11 +484,18 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
                             "content": f"工具已执行完毕，结果如下：\n{tool_summary_text}\n请直接向用户汇报执行结果与关键结论。",
                         },
                     ]
+                    f_json: dict[str, Any] = {
+                        "model": state["llm_model"],
+                        "messages": followup_msgs,
+                        "temperature": 0.4,
+                    }
+                    if "volces.com" in state["llm_base_url"]:
+                        f_json["thinking"] = {"type": "disabled"}
                     with httpx.Client(timeout=24.0) as client:
                         r2 = client.post(
                             state["llm_base_url"],
                             headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-                            json={"model": state["llm_model"], "messages": followup_msgs, "temperature": 0.4},
+                            json=f_json,
                         )
                         r2.raise_for_status()
                         final_reply = _strip_think_tags(r2.json()["choices"][0]["message"].get("content") or "")

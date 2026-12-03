@@ -184,12 +184,55 @@ def match_deterministic_action_turn(
     asked_img = "好嘞，画啥？" in last_assistant
     asked_vid = "拍啥主题？" in last_assistant
 
-    # ---------- 0.8) 《添加到对话》六大附件与健康快速记录 ----------
-    if any(k in effective for k in ("没有人物", "加个人物", "加上人物", "人物出镜")):
+    # ---------- 0.8) 《添加到对话》六大附件与 Seedance 视频编辑/延长/样片转正 ----------
+    if any(k in effective for k in ("没有人物", "加个人物", "加上人物", "人物出镜")) or effective.startswith("视频编辑"):
+        edit_prompt = effective if effective.startswith("视频编辑") else f"视频编辑：{effective}，保留原镜头光影并让主角自然出镜"
         return {
-            "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
-            "planned_tool_calls": [{"name": "generate_video", "args": {"prompt": "大女主·人物出镜特写版"}}],
-            "draft_reply": "我来把视频改成有人物出镜。",
+            "engine_mode": "LangGraph + Seedance 2.5 视频编辑",
+            "planned_tool_calls": [
+                {
+                    "name": "generate_video",
+                    "args": {
+                        "prompt": edit_prompt,
+                        "omni_reference_task_type": "edit",
+                    },
+                }
+            ],
+            "draft_reply": "我来调用 Seedance 2.5 按你的要求修改这段视频，渲染完成后卡片会自动刷新。",
+            "suggestions": [],
+        }
+
+    if any(k in effective for k in ("延长视频", "把视频延长", "往后延长", "接着往下拍", "续拍下一镜")):
+        return {
+            "engine_mode": "LangGraph + Seedance 2.5 视频延长",
+            "planned_tool_calls": [
+                {
+                    "name": "generate_video",
+                    "args": {
+                        "prompt": effective,
+                        "omni_reference_task_type": "extend",
+                        "duration": 8,
+                    },
+                }
+            ],
+            "draft_reply": "好的，正在基于刚才的视频镜头向后自然延展画面，稍等片刻即可播放。",
+            "suggestions": [],
+        }
+
+    if any(k in effective for k in ("样片转正", "转成正式视频", "确认样片", "样片出高清")):
+        return {
+            "engine_mode": "LangGraph + Seedance 2.5 样片转正式片",
+            "planned_tool_calls": [
+                {
+                    "name": "generate_video",
+                    "args": {
+                        "prompt": effective,
+                        "promote_latest_draft": True,
+                        "resolution": "1080p" if "1080" in lower else "720p",
+                    },
+                }
+            ],
+            "draft_reply": "已基于刚才的 480p 样片提交高清正式版渲染任务，完成后自动替换播放。",
             "suggestions": [],
         }
 
@@ -279,13 +322,31 @@ def match_deterministic_action_turn(
             "suggestions": [],
         }
 
-    if asked_vid or (any(k in effective for k in ("视频", "短片")) and any(v in effective for v in ("生成", "拍", "做", "换"))):
-        label = re.sub(r"(帮我|生成个|生成一段|生成|视频|短片|的)", "", effective).strip() or "大女主"
+    if asked_vid or (any(k in effective for k in ("视频", "短片", "样片")) and any(v in effective for v in ("生成", "拍", "做", "换", "出个", "来段"))):
+        is_draft_req = "样片" in effective or "预览版" in effective
+        ratio_arg = "16:9" if ("横屏" in effective or "16:9" in effective) else ("1:1" if "1:1" in effective else ("21:9" if "21:9" in effective else "9:16"))
+        res_arg = "1080p" if "1080" in lower else ("4k" if "4k" in lower else ("480p" if is_draft_req else "720p"))
+        dur_match = re.search(r"(\d{1,2})\s*秒", effective)
+        dur_arg = int(dur_match.group(1)) if dur_match else 5
+        audio_arg = not any(s in effective for s in ("无声", "静音", "不要声音"))
+        label = re.sub(r"(帮我|生成个|生成一段|生成|视频|短片|样片|横屏|竖屏|的)", "", effective).strip() or "大女主"
         return {
-            "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
-            "planned_tool_calls": [{"name": "generate_video", "args": {"prompt": effective}}],
-            "draft_reply": f"{label[:8]}来了，气场拉满 👑",
-            "follow_up_bubble": "能看到吗？看不到我再重发",
+            "engine_mode": "LangGraph + Seedance 2.5 有声视频生成",
+            "planned_tool_calls": [
+                {
+                    "name": "generate_video",
+                    "args": {
+                        "prompt": effective,
+                        "ratio": ratio_arg,
+                        "resolution": res_arg,
+                        "duration": dur_arg,
+                        "generate_audio": audio_arg,
+                        "draft": is_draft_req,
+                    },
+                }
+            ],
+            "draft_reply": f"已提交 Seedance 2.5 {'480p 样片' if is_draft_req else '有声视频'}任务：《{label[:12]}》，渲染完成后下方卡片会自动切换为真视频播放 🎬",
+            "follow_up_bubble": "满意画面后也可以直接说「把视频延长 5 秒」或「修改画面细节」",
             "user_reaction_emoji": "👍",
             "suggestions": [],
         }

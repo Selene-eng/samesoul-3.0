@@ -7,6 +7,7 @@ server/*.db-shm
 server/*.db-wal
 server/.env
 server/.pytest_cache/
+server/media_store/
 
 # Flutter
 client/build/

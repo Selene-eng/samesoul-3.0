@@ -1,6 +1,7 @@
 import json
 import time
 from typing import Any
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.models.entities import (
     ApprovalRecord,
@@ -10,8 +11,14 @@ from app.models.entities import (
     PromiseRecord,
     ScheduledTaskRecord,
     UserProfile,
+    VideoGenerationTaskRecord,
 )
 from app.schemas.api_schemas import GeneratedMediaSchema, ToolCallLogSchema
+from app.services.seedance_service import (
+    generate_seedream_image,
+    media_record_to_schema,
+    submit_seedance_video_task,
+)
 
 
 def build_openai_tool_schemas(is_side_chat: bool) -> list[dict[str, Any]]:
@@ -131,10 +138,31 @@ def build_openai_tool_schemas(is_side_chat: bool) -> list[dict[str, Any]]:
                 "type": "function",
                 "function": {
                     "name": "generate_video",
-                    "description": "生成动态短视频并归档至「资料库 → 影音内容」",
+                    "description": "调用火山方舟 Doubao Seedance 2.5/2.0 创建异步有声视频生成任务（支持文生视频、首帧/首尾帧图生视频、全模态参考 reference、视频编辑 edit、视频延长 extend 与 480p 样片 draft）",
                     "parameters": {
                         "type": "object",
-                        "properties": {"prompt": {"type": "string"}},
+                        "properties": {
+                            "prompt": {"type": "string", "description": "视频画面与台词提示词（人物对白建议用双引号包裹以生成同步人声）"},
+                            "omni_reference_task_type": {
+                                "type": "string",
+                                "enum": ["auto", "reference", "edit", "extend"],
+                            },
+                            "first_frame_url": {"type": "string"},
+                            "last_frame_url": {"type": "string"},
+                            "reference_images": {"type": "array", "items": {"type": "string"}},
+                            "reference_videos": {"type": "array", "items": {"type": "string"}},
+                            "reference_audios": {"type": "array", "items": {"type": "string"}},
+                            "ratio": {
+                                "type": "string",
+                                "enum": ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9", "adaptive"],
+                            },
+                            "duration": {"type": "integer", "description": "视频秒数 4~30 或 -1 智能时长"},
+                            "resolution": {"type": "string", "enum": ["480p", "720p", "1080p", "4k"]},
+                            "generate_audio": {"type": "boolean"},
+                            "draft": {"type": "boolean"},
+                            "promote_latest_draft": {"type": "boolean"},
+                            "enable_web_search": {"type": "boolean"},
+                        },
                         "required": ["prompt"],
                     },
                 },
@@ -242,46 +270,124 @@ def execute_tool_with_scope_lock(
                 "task_result_summary": f"新偏好已写入记忆库：「{val}」",
             }
 
-    if tool_name in ("generate_image", "generate_video"):
-        is_vid = tool_name == "generate_video"
-        raw_prompt = str(args.get("prompt") or ("大女主风古装镜头" if is_vid else "可爱风治愈小动物水彩画")).strip()
-        preset = match_media_preset(raw_prompt, is_video=is_vid)
+    if tool_name == "generate_image":
+        raw_prompt = str(args.get("prompt") or "可爱风治愈小动物水彩画").strip()
+        preset = match_media_preset(raw_prompt, is_video=False)
         short_style = raw_prompt[:10]
         if short_style:
             profile.last_media_style_hint = short_style if short_style.endswith("风") else f"{short_style}风"
+        cloud_img_url = generate_seedream_image(raw_prompt)
         rec = GeneratedMediaRecord(
             id=f"med_{ts}",
-            is_video=is_vid,
-            title=f"AI 短视频 · {raw_prompt}" if is_vid else f"AI 绘图中枢 · {raw_prompt}",
+            is_video=False,
+            title=f"AI 绘图中枢 · {raw_prompt[:28]}",
             prompt=raw_prompt,
             art_preset=preset,
-            duration_seconds=6 if is_vid else 0,
-            created_label="刚刚 · LangGraph 生成",
+            duration_seconds=0,
+            network_url=cloud_img_url,
+            status="succeeded",
+            created_label="刚刚 · Seedream 生成" if cloud_img_url else "刚刚 · LangGraph 生成",
         )
         db.add(rec)
         db.commit()
-        media_schema = GeneratedMediaSchema(
-            id=rec.id,
-            is_video=rec.is_video,
-            title=rec.title,
-            prompt=rec.prompt,
-            art_preset=rec.art_preset,
-            created_time=rec.created_label,
-            duration_seconds=rec.duration_seconds,
-            network_url=rec.network_url,
+        media_schema = media_record_to_schema(rec)
+        return {
+            "log": ToolCallLogSchema(
+                tool_name=tool_name,
+                arguments_json=args_json,
+                result_summary=f"已生成高清图片并持久化至「资料库 → 影音内容」({'Seedream 云端直出' if cloud_img_url else '本地画布'})",
+                scope_lock="🔒 创意媒体与影音库",
+            ),
+            "action_label": "去「资料库 · 影音内容」查看",
+            "action_route": "mem_media",
+            "task_result_summary": "图片已生成并归档至影音库",
+            "generated_media": media_schema,
+            "state_delta": {"new_media": media_schema.model_dump()},
+        }
+
+    if tool_name == "generate_video":
+        raw_prompt = str(args.get("prompt") or "大女主风红金电影感运镜").strip()
+        preset = match_media_preset(raw_prompt, is_video=True)
+        short_style = raw_prompt[:10]
+        if short_style:
+            profile.last_media_style_hint = short_style if short_style.endswith("风") else f"{short_style}风"
+
+        omni_type = str(args.get("omni_reference_task_type") or "").strip() or None
+        ref_vids = list(args.get("reference_videos") or [])
+        ref_imgs = list(args.get("reference_images") or [])
+        ref_auds = list(args.get("reference_audios") or [])
+        ff_url = args.get("first_frame_url")
+        lf_url = args.get("last_frame_url")
+        draft_flag = bool(args.get("draft", False))
+        draft_src_id = args.get("draft_task_id")
+
+        # 自动关联上一条已成功的云端视频，无缝支持对话追问编辑 (edit) / 镜头延长 (extend) / 样片转正
+        if bool(args.get("promote_latest_draft")) and not draft_src_id:
+            latest_draft = db.scalar(
+                select(VideoGenerationTaskRecord)
+                .where(
+                    VideoGenerationTaskRecord.is_draft.is_(True),
+                    VideoGenerationTaskRecord.status == "succeeded",
+                    VideoGenerationTaskRecord.ark_task_id.is_not(None),
+                )
+                .order_by(VideoGenerationTaskRecord.created_at.desc())
+            )
+            if latest_draft:
+                draft_src_id = latest_draft.ark_task_id
+
+        if omni_type in ("edit", "extend") and not ref_vids:
+            latest_vid = db.scalar(
+                select(VideoGenerationTaskRecord)
+                .where(
+                    VideoGenerationTaskRecord.status == "succeeded",
+                    VideoGenerationTaskRecord.remote_video_url.is_not(None),
+                )
+                .order_by(VideoGenerationTaskRecord.created_at.desc())
+            )
+            if latest_vid and latest_vid.remote_video_url:
+                ref_vids = [latest_vid.remote_video_url]
+            else:
+                # 若尚无历史云端成片，自动降级为全新文生视频，防止缺少 reference_video 报错
+                omni_type = None
+
+        task_rec, media_rec = submit_seedance_video_task(
+            db=db,
+            session_id="main",
+            prompt=raw_prompt,
+            art_preset=preset,
+            first_frame_url=ff_url,
+            last_frame_url=lf_url,
+            reference_images=ref_imgs,
+            reference_videos=ref_vids,
+            reference_audios=ref_auds,
+            draft_task_id=draft_src_id,
+            omni_reference_task_type=omni_type,
+            resolution=args.get("resolution"),
+            ratio=args.get("ratio"),
+            duration=args.get("duration"),
+            generate_audio=args.get("generate_audio", True),
+            draft=draft_flag,
+            enable_web_search=bool(args.get("enable_web_search", False)),
+            user_id=profile.id,
+        )
+        media_schema = media_record_to_schema(media_rec)
+        summary_note = (
+            f"已提交火山方舟 Seedance ({task_rec.model}, {task_rec.task_mode}) 异步任务 {task_rec.ark_task_id}"
+            if task_rec.ark_task_id
+            else f"视频任务已创建（状态：{task_rec.status} · {task_rec.error_message or '本地预览模式'}）"
         )
         return {
             "log": ToolCallLogSchema(
                 tool_name=tool_name,
                 arguments_json=args_json,
-                result_summary=f"已生成{' 6s 动态视频' if is_vid else '高清插画'}并持久化至「资料库 → 影音内容」",
-                scope_lock="🔒 创意媒体与影音库",
+                result_summary=summary_note,
+                scope_lock="🔒 Seedance 2.5 全模态视频引擎",
             ),
             "action_label": "去「资料库 · 影音内容」查看",
             "action_route": "mem_media",
-            "task_result_summary": f"{'视频' if is_vid else '图片'}已生成并归档至影音库",
+            "task_result_summary": summary_note,
             "generated_media": media_schema,
-            "state_delta": {"new_media": media_schema.model_dump()},
+            "state_delta": {"new_media": media_schema.model_dump(), "video_task_id": task_rec.id},
         }
 
     if tool_name == "create_scheduled_task":

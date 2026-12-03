@@ -34,6 +34,64 @@ class GeneratedMediaSchema(BaseModel):
     created_time: str
     duration_seconds: int = 6
     network_url: str | None = None
+    last_frame_url: str | None = None
+    task_id: str | None = None
+    ark_task_id: str | None = None
+    status: str = "succeeded"
+    is_draft: bool = False
+    has_audio: bool = True
+    ratio: str | None = None
+    resolution: str | None = None
+    error_message: str | None = None
+
+
+class VideoTaskCreateRequest(BaseModel):
+    session_id: str = "main"
+    prompt: str = ""
+    model: str | None = None
+    first_frame_url: str | None = None
+    last_frame_url: str | None = None
+    reference_images: list[str] = Field(default_factory=list)
+    reference_videos: list[str] = Field(default_factory=list)
+    reference_audios: list[str] = Field(default_factory=list)
+    draft_task_id: str | None = None
+    omni_reference_task_type: str | None = None  # auto | reference | edit | extend
+    resolution: str = "720p"
+    ratio: str = "9:16"
+    duration: int = 5
+    generate_audio: bool = True
+    watermark: bool = False
+    output_format: str = "mp4"
+    return_last_frame: bool = True
+    draft: bool = False
+    enable_web_search: bool = False
+    priority: int = 0
+
+
+class VideoTaskPromoteDraftRequest(BaseModel):
+    resolution: str = "720p"
+    output_format: str = "mp4"
+    watermark: bool = False
+
+
+class VideoTaskResponseSchema(BaseModel):
+    task_id: str
+    ark_task_id: str | None = None
+    media_id: str | None = None
+    model: str
+    task_mode: str
+    status: str
+    prompt: str
+    video_url: str | None = None
+    last_frame_url: str | None = None
+    duration: int = 5
+    ratio: str = "9:16"
+    resolution: str = "720p"
+    output_format: str = "mp4"
+    generate_audio: bool = True
+    is_draft: bool = False
+    completion_tokens: int = 0
+    error_message: str | None = None
 
 
 class ChatTurnRequest(BaseModel):

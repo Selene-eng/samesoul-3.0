@@ -1,10 +1,12 @@
 import time
+from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.agent.checkpointer import get_checkpointer, list_thread_checkpoints
 from app.agent.graph import run_samesoul_langgraph_turn, stream_samesoul_langgraph_turn
+from app.agent.tools import match_media_preset
 from app.core.database import get_db
 from app.models.entities import (
     ApprovalRecord,
@@ -15,6 +17,7 @@ from app.models.entities import (
     RuleRecord,
     ScheduledTaskRecord,
     UserProfile,
+    VideoGenerationTaskRecord,
 )
 from app.schemas.api_schemas import (
     ApprovalResolveRequest,
@@ -23,7 +26,18 @@ from app.schemas.api_schemas import (
     ForYouFeedbackRequest,
     MemoryNoteCreateRequest,
     ProfileUpdateRequest,
+    VideoTaskCreateRequest,
+    VideoTaskPromoteDraftRequest,
+    VideoTaskResponseSchema,
 )
+from app.services.seedance_service import (
+    apply_ark_webhook_payload,
+    media_record_to_schema,
+    refresh_seedance_task_once,
+    submit_seedance_video_task,
+    task_record_to_schema,
+)
+from app.services.seedance_validator import SeedanceValidationError
 
 router = APIRouter(prefix="/v1", tags=["samesoul3"])
 
@@ -42,7 +56,7 @@ def bootstrap_state(db: Session = Depends(get_db)) -> dict:
 
     return {
         "status": "ok",
-        "backend_engine": "FastAPI + LangGraph 3.0",
+        "backend_engine": "FastAPI + LangGraph 3.0 + Seedance 2.5",
         "profile": {
             "agent_name": profile.agent_name if profile else "小同",
             "user_name": profile.user_name if profile else "小周",
@@ -103,19 +117,7 @@ def bootstrap_state(db: Session = Depends(get_db)) -> dict:
             }
             for f in for_you
         ],
-        "generated_media": [
-            {
-                "id": m.id,
-                "is_video": m.is_video,
-                "title": m.title,
-                "prompt": m.prompt,
-                "art_preset": m.art_preset,
-                "created_time": m.created_label,
-                "duration_seconds": m.duration_seconds,
-                "network_url": m.network_url,
-            }
-            for m in media
-        ],
+        "generated_media": [media_record_to_schema(m).model_dump() for m in media],
         "rules_count": len(rules),
         "memory_notes_count": len(notes),
     }
@@ -129,7 +131,7 @@ def chat_turn(req: ChatTurnRequest, db: Session = Depends(get_db)) -> ChatTurnRe
 
 @router.post("/chat/stream")
 def chat_stream(req: ChatTurnRequest, db: Session = Depends(get_db)) -> StreamingResponse:
-    """SSE 逐字流式输出入口：实时推送 stage / tool / token / done 事件与持久化 checkpoint_id。"""
+    """SSE 逐字流式输出入口：实时推送 lead_bubble / stage / tool / token / done 事件与持久化 checkpoint_id。"""
     return StreamingResponse(
         stream_samesoul_langgraph_turn(db=db, req=req),
         media_type="text/event-stream",
@@ -139,6 +141,107 @@ def chat_stream(req: ChatTurnRequest, db: Session = Depends(get_db)) -> Streamin
             "X-Accel-Buffering": "no",
         },
     )
+
+
+# ==================== Seedance 2.5 / 2.0 异步全模态视频生成接口 ====================
+
+
+@router.post("/videos/tasks", response_model=VideoTaskResponseSchema)
+def create_video_generation_task(
+    req: VideoTaskCreateRequest,
+    db: Session = Depends(get_db),
+) -> VideoTaskResponseSchema:
+    """
+    创建火山方舟 Seedance 2.5 / 2.0 视频生成任务：
+    支持文生视频、首帧/首尾帧图生视频、全模态参考 (`reference`)、视频编辑 (`edit`)、视频延长 (`extend`) 与 480p 样片 (`draft`)。
+    """
+    try:
+        preset = match_media_preset(req.prompt or "大女主", is_video=True)
+        task_rec, _ = submit_seedance_video_task(
+            db=db,
+            session_id=req.session_id,
+            prompt=req.prompt,
+            art_preset=preset,
+            requested_model=req.model,
+            first_frame_url=req.first_frame_url,
+            last_frame_url=req.last_frame_url,
+            reference_images=req.reference_images,
+            reference_videos=req.reference_videos,
+            reference_audios=req.reference_audios,
+            draft_task_id=req.draft_task_id,
+            omni_reference_task_type=req.omni_reference_task_type,
+            resolution=req.resolution,
+            ratio=req.ratio,
+            duration=req.duration,
+            generate_audio=req.generate_audio,
+            watermark=req.watermark,
+            output_format=req.output_format,
+            return_last_frame=req.return_last_frame,
+            draft=req.draft,
+            enable_web_search=req.enable_web_search,
+            priority=req.priority,
+        )
+        return task_record_to_schema(task_rec)
+    except SeedanceValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/videos/tasks", response_model=list[VideoTaskResponseSchema])
+def list_video_generation_tasks(limit: int = 20, db: Session = Depends(get_db)) -> list[VideoTaskResponseSchema]:
+    rows = db.scalars(
+        select(VideoGenerationTaskRecord).order_by(VideoGenerationTaskRecord.created_at.desc()).limit(limit)
+    ).all()
+    return [task_record_to_schema(r) for r in rows]
+
+
+@router.get("/videos/tasks/{task_id}", response_model=VideoTaskResponseSchema)
+def get_video_generation_task(task_id: str, db: Session = Depends(get_db)) -> VideoTaskResponseSchema:
+    """查询指定视频生成任务最新状态（若处于 queued/running 则实时同步方舟进度并自动落盘 MP4）。"""
+    rec = refresh_seedance_task_once(db=db, task_id_or_ark_id=task_id)
+    if rec is None:
+        raise HTTPException(status_code=404, detail=f"Video task {task_id} not found")
+    return task_record_to_schema(rec)
+
+
+@router.post("/videos/tasks/{task_id}/promote-draft", response_model=VideoTaskResponseSchema)
+def promote_draft_video_task(
+    task_id: str,
+    req: VideoTaskPromoteDraftRequest,
+    db: Session = Depends(get_db),
+) -> VideoTaskResponseSchema:
+    """基于已成功的 480p Draft 样片任务 ID（有效期 14 天）一键生成 720p/1080p 高清正式视频。"""
+    source = refresh_seedance_task_once(db=db, task_id_or_ark_id=task_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail=f"Source draft task {task_id} not found")
+    if not source.ark_task_id:
+        raise HTTPException(status_code=400, detail="该样片缺少有效的火山方舟任务 ID (ark_task_id)")
+    if source.status != "succeeded":
+        raise HTTPException(status_code=400, detail=f"需等待样片生成成功后再转正式片（当前状态：{source.status}）")
+
+    try:
+        preset = match_media_preset(source.prompt, is_video=True)
+        promoted, _ = submit_seedance_video_task(
+            db=db,
+            session_id=source.session_id,
+            prompt=f"{source.prompt}（正式高清版）",
+            art_preset=preset,
+            requested_model=source.model,
+            draft_task_id=source.ark_task_id,
+            resolution=req.resolution,
+            output_format=req.output_format,
+            watermark=req.watermark,
+            draft=False,
+        )
+        return task_record_to_schema(promoted)
+    except SeedanceValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/webhooks/ark/seedance")
+def ark_seedance_webhook(payload: dict[str, Any], db: Session = Depends(get_db)) -> dict[str, Any]:
+    """接收火山方舟 `callback_url` 推送的状态变更通知（5 秒内快速幂等响应）。"""
+    matched = apply_ark_webhook_payload(db=db, payload=payload)
+    return {"received": True, "matched": matched}
 
 
 @router.get("/checkpoints/{session_id}")

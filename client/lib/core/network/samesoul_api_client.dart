@@ -84,8 +84,20 @@ class SamesoulApiClient {
         createdTime: (m['created_time'] ?? '刚刚 · 后端生成').toString(),
         durationSeconds: (m['duration_seconds'] as num?)?.toInt() ?? 6,
         networkUrl: m['network_url']?.toString(),
+        lastFrameUrl: m['last_frame_url']?.toString(),
+        taskId: m['task_id']?.toString(),
+        arkTaskId: m['ark_task_id']?.toString(),
+        status: (m['status'] ?? 'succeeded').toString(),
+        isDraft: m['is_draft'] == true,
+        hasAudio: m['has_audio'] != false,
+        ratio: m['ratio']?.toString(),
+        resolution: m['resolution']?.toString(),
+        errorMessage: m['error_message']?.toString(),
       );
       state.generatedMediaItems.insert(0, genMedia);
+      if (genMedia.isPendingTask && genMedia.taskId != null) {
+        state.startVideoTaskPolling(genMedia);
+      }
     }
 
     final deltas = data['state_deltas'] as Map<String, dynamic>? ?? const {};
@@ -274,5 +286,48 @@ class SamesoulApiClient {
         body: jsonEncode({'is_like': isLike}),
       );
     } catch (_) {}
+  }
+
+  /// 直接调用 `POST /v1/videos/tasks` 创建 Seedance 2.5 全模态生视频异步任务
+  static Future<Map<String, dynamic>> createVideoTask({
+    required String baseUrl,
+    required Map<String, dynamic> body,
+  }) async {
+    final raw = await postJsonCrossPlatform(
+      url: SamesoulApiConfig.videoTasks(baseUrl),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode(body),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// 轮询查询单个 Seedance 视频生成任务状态 `GET /v1/videos/tasks/{taskId}`
+  static Future<Map<String, dynamic>> fetchVideoTask({
+    required String baseUrl,
+    required String taskId,
+  }) async {
+    final raw = await getJsonCrossPlatform(
+      url: SamesoulApiConfig.videoTaskDetail(baseUrl, taskId),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// 基于 480p Draft 样片一键生成 720p/1080p 正式视频 `POST /v1/videos/tasks/{taskId}/promote-draft`
+  static Future<Map<String, dynamic>> promoteDraftVideo({
+    required String baseUrl,
+    required String taskId,
+    String resolution = '720p',
+    String outputFormat = 'mp4',
+  }) async {
+    final raw = await postJsonCrossPlatform(
+      url: SamesoulApiConfig.promoteDraftVideo(baseUrl, taskId),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'resolution': resolution,
+        'output_format': outputFormat,
+        'watermark': false,
+      }),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
   }
 }
