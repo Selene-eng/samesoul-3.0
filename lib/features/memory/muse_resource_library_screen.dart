@@ -46,8 +46,19 @@ class _LibraryShapesPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
-    // 1. 左上：圆
-    canvas.drawCircle(Offset(w * 0.27, h * 0.27), w * 0.17, paint);
+    // 1:1 复刻截图 095409 / 095502 四象限顺序：左上菱形 · 右上三角 · 左下正圆 · 右下正方形
+    // 1. 左上：旋转菱形
+    canvas.save();
+    canvas.translate(w * 0.27, h * 0.27);
+    canvas.rotate(math.pi / 4);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset.zero, width: w * 0.26, height: h * 0.26),
+        Radius.circular(w * 0.05),
+      ),
+      paint,
+    );
+    canvas.restore();
 
     // 2. 右上：正三角
     final tri = Path()
@@ -57,27 +68,17 @@ class _LibraryShapesPainter extends CustomPainter {
       ..close();
     canvas.drawPath(tri, paint);
 
-    // 3. 左下：圆角方
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(w * 0.27, h * 0.73), width: w * 0.34, height: h * 0.34),
-        Radius.circular(w * 0.08),
-      ),
-      paint,
-    );
+    // 3. 左下：正圆
+    canvas.drawCircle(Offset(w * 0.27, h * 0.73), w * 0.17, paint);
 
-    // 4. 右下：旋转菱形
-    canvas.save();
-    canvas.translate(w * 0.73, h * 0.73);
-    canvas.rotate(math.pi / 4);
+    // 4. 右下：圆角正方形
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset.zero, width: w * 0.27, height: h * 0.27),
-        Radius.circular(w * 0.05),
+        Rect.fromCenter(center: Offset(w * 0.73, h * 0.73), width: w * 0.33, height: h * 0.33),
+        Radius.circular(w * 0.07),
       ),
       paint,
     );
-    canvas.restore();
   }
 
   @override

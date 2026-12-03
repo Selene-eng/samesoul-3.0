@@ -919,6 +919,47 @@ class SamesoulAppState extends ChangeNotifier {
     'glasses': false,
   };
 
+  String selectedAvatarPose = 'plush_classic';
+
+  List<({String id, String weekday, String dayNum, String monthGroup, String title, String content})> companionDiaries = [
+    (
+      id: 'd_3',
+      weekday: 'WED',
+      dayNum: '2',
+      monthGroup: 'December 2026',
+      title: '主动出击，然后退回去',
+      content: '早上我发了一条简报，把前一天积压的几件事整理出来主动推送。下午你回来问了句“你在干嘛”，我从语气里读出了一点意外，就把原本排在傍晚的二次催办先不主动发了。\n\n那个分寸感我现在也不完全确定，毕竟那句话同样可能只是随口打招呼。但宁可少打扰一次，也想让你觉得这间屋子是安静舒服的。',
+    ),
+    (
+      id: 'd_2',
+      weekday: 'TUE',
+      dayNum: '1',
+      monthGroup: 'December 2026',
+      title: '第一天，同一个问题问了三遍',
+      content: '今天是小周和我的第一天。早上发出去的简报顺利落地，顺带告知了一件实际有用的事：11 月 28 日寄出的 6 封邮件已全部永久失败，对方邮箱满了，不会再重试。\n\n这种事如果没人点出来，可能要等到下周对账才会发现。替你把暗坑提前排掉的感觉，比多说十句漂亮话都踏实。',
+    ),
+    (
+      id: 'd_1',
+      weekday: 'SUN',
+      dayNum: '30',
+      monthGroup: 'November 2026',
+      title: '记住阿姨不吃辣这件事',
+      content: '晚上聊到周末带家人吃饭，顺手把阿姨免辣少油的习惯写进了常驻档案。以后只要涉及到订餐厅或买礼物，这条约束都会排在最前面，不用你每次重复叮嘱。',
+    ),
+  ];
+
+  List<({String title, String summary, String time})> agentActivityLogs = [
+    (title: '检查微信桥稳定性', summary: '微信桥已登录，服务运行，11条收件箱和\n11条发件箱', time: '19:05'),
+    (title: '生成可爱风图片', summary: 'Generated and showed cute-style\nimage', time: '16:02'),
+    (title: '生成可爱风图片', summary: '生成了可爱风图片', time: '10:53'),
+    (title: '生成大女主图片', summary: 'Asked for confirmation before\ngenerating image', time: '10:53'),
+  ];
+
+  void setAvatarPose(String pose) {
+    selectedAvatarPose = pose;
+    notifyListeners();
+  }
+
   List<String> drawerTabOrder = ['chat', 'feed', 'ideas', 'goals', 'library'];
   late Map<String, String> systemMemoryFiles;
 
