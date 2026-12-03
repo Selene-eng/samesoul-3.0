@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../agent/agent_runtime.dart';
 
@@ -50,6 +51,7 @@ class GeneratedMediaItem {
     required this.createdTime,
     this.durationSeconds = 6,
     this.networkUrl,
+    this.memoryBytes,
   });
 
   final String id;
@@ -60,6 +62,25 @@ class GeneratedMediaItem {
   final String createdTime;
   final int durationSeconds;
   final String? networkUrl;
+  final Uint8List? memoryBytes;
+}
+
+class ChatFileCardAttachment {
+  const ChatFileCardAttachment({
+    required this.fileName,
+    required this.sizeLabel,
+    required this.extension,
+    this.contentPreview,
+    this.linkedMedia,
+    this.linkedDocId,
+  });
+
+  final String fileName;
+  final String sizeLabel;
+  final String extension;
+  final String? contentPreview;
+  final GeneratedMediaItem? linkedMedia;
+  final String? linkedDocId;
 }
 
 class ChatMessage {
@@ -79,6 +100,7 @@ class ChatMessage {
     this.quotedEmoji,
     this.reactionEmoji,
     this.standaloneMedia,
+    this.fileAttachment,
   });
 
   final bool isUser;
@@ -96,6 +118,7 @@ class ChatMessage {
   final String? quotedEmoji;
   String? reactionEmoji;
   GeneratedMediaItem? standaloneMedia;
+  ChatFileCardAttachment? fileAttachment;
 }
 
 class MuseFeedChartBar {

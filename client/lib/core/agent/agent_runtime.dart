@@ -1018,8 +1018,77 @@ ${injectedTools.map((e) => '- $e').join('\n')}
         ((cleanInput.contains('图片') || cleanInput.contains('插画') || cleanInput.contains('画一') || cleanInput.contains('画只') || cleanInput.contains('换个小动物') || cleanInput.contains('配色')) &&
             (cleanInput.contains('生成') || cleanInput.contains('画') || cleanInput.contains('换') || cleanInput.contains('调整')));
 
-    // 0a) 1:1 复刻截图 1：先说「生成个图片」-> 结合偏好追问主题
-    if (isBareImageReq) {
+    // 0a) 1:1 复刻截图背景：对已生成视频追问「怎么没有人物」-> 直接改为有人物出镜版本
+    if (cleanInput.contains('没有人物') || cleanInput.contains('加个人物') || cleanInput.contains('加上人物') || cleanInput.contains('人物出镜')) {
+      final exec = _executeToolOnState(
+        state: state,
+        toolName: 'generate_video',
+        args: {'prompt': '大女主·人物出镜'},
+      );
+      executedLogs.add(exec.log);
+      actLabel = exec.actionLabel;
+      actRoute = exec.actionRoute;
+      taskSummary = exec.taskResultSummary;
+      genMedia = exec.generatedMedia;
+      replyText = '我来把视频改成有人物出镜。';
+      suggestions = [];
+    }
+    // 0a2) 《添加到对话》健康报告解读 / 饮食记录 / 快速状态记录 / 拍照与文件解析
+    else if (cleanInput.startsWith('【分析健康报告') || cleanInput.contains('健康报告') || cleanInput.contains('体检报告') || cleanInput.contains('尿酸') || cleanInput.contains('低密度脂蛋白')) {
+      if (!isSideChat) {
+        final exec = _executeToolOnState(
+          state: state,
+          toolName: 'update_memory_preference',
+          args: {'action': 'append_preference', 'value': '近期关注体检血脂/尿酸与维生素D指标调理'},
+        );
+        executedLogs.add(exec.log);
+      }
+      replyText = '$title，我已仔细读完这份健康报告，帮你把核心结论按轻重缓急拆清了：\n\n'
+          '• **需要留意的临界/偏高项**：\n'
+          '  1. **血脂 / 低密度脂蛋白 (LDL-C) 轻度偏高**：常见于久坐与外卖油脂偏多，先通过控油与快走干预；\n'
+          '  2. **血尿酸偏临界 / 维生素 D 偏低**：建议每日饮水 ≥1800ml，随餐补充维生素 D3。\n'
+          '• **正常稳健项**：空腹血糖与肝肾基础功能均在健康区间内。\n'
+          '• **报告已同步存入「资源库 · 文件」**，后续记录饮食时我会自动结合这份指标帮你把关。';
+      suggestions = [];
+    } else if (cleanInput.startsWith('【记录饮食') || cleanInput.startsWith('🥗') || cleanInput.startsWith('🍜') || cleanInput.startsWith('☕')) {
+      if (!isSideChat) {
+        final exec = _executeToolOnState(
+          state: state,
+          toolName: 'update_memory_preference',
+          args: {'action': 'append_preference', 'value': '饮食打卡：${cleanInput.length > 36 ? cleanInput.substring(0, 36) : cleanInput}'},
+        );
+        executedLogs.add(exec.log);
+      }
+      replyText = '$title，已完成这顿餐食的营养与热量估算并归档：\n\n'
+          '• **估算总热量**：约 **520 kcal**（负担适中）\n'
+          '• **三大营养素**：蛋白质约 **32g**（26%）· 复合碳水约 **54g**（44%）· 脂肪约 **16g**（30%）\n'
+          '• **小建议**：下一餐多补一份绿叶蔬菜与温水，今天营养结构很均衡！';
+      suggestions = [];
+    } else if (cleanInput.startsWith('快速记录：') || cleanInput.startsWith('⚖️') || cleanInput.startsWith('😊') || cleanInput.startsWith('💊') || cleanInput.startsWith('😴')) {
+      final cleanNote = cleanInput.replaceFirst('快速记录：', '').trim();
+      if (!isSideChat) {
+        final exec = _executeToolOnState(
+          state: state,
+          toolName: 'update_memory_preference',
+          args: {'action': 'append_preference', 'value': '健康状态记录：$cleanNote'},
+        );
+        executedLogs.add(exec.log);
+      }
+      replyText = '记下来啦，$title！已把「$cleanNote」同步进你的健康状态时间线，满一周我会结合睡眠与饮食变化给你一份趋势小结。';
+      suggestions = [];
+    } else if (cleanInput.startsWith('【拍照上传：') || cleanInput.startsWith('【上传图片：')) {
+      replyText = '$title，图片已收到并自动归档至「资源库 · 影音内容」！\n\n'
+          '• 如果是菜单、账单或日程截图，回一句「提取待办」我立刻拆好；\n'
+          '• 如果想按这张图改风格或生成动态短视频，直接告诉我怎么改就行。';
+      suggestions = [];
+    } else if (cleanInput.startsWith('【上传文件：')) {
+      replyText = '$title，文件已解析完毕并存入「资源库 · 文件」：\n\n'
+          '• 已建立全文检索索引，核心信息清晰完整；\n'
+          '• 需要我基于这份文件提炼 3 条执行摘要，还是整理成汇报草稿？直接吩咐即可。';
+      suggestions = [];
+    }
+    // 0a3) 1:1 复刻截图 1：先说「生成个图片」-> 结合偏好追问主题
+    else if (isBareImageReq) {
       replyText = '好嘞，画啥？还是${state.lastMediaStyleHint}，还是换个主题，给我一句话就行';
       suggestions = ['可爱风的', '大女主古装风', '江畔夜色人像', '赛博朋克未来都市'];
     }

@@ -125,6 +125,96 @@ def plan_local_agent_turn(
     asked_img = "好嘞，画啥？" in last_assistant
     asked_vid = "拍啥主题？" in last_assistant
 
+    # ---------- 0.8) 《添加到对话》六大附件与健康快速记录动作 ----------
+    if any(k in effective for k in ("没有人物", "加个人物", "加上人物", "人物出镜")):
+        return {
+            "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
+            "planned_tool_calls": [{"name": "generate_video", "args": {"prompt": "大女主·人物出镜特写版"}}],
+            "draft_reply": "我来把视频改成有人物出镜。",
+            "suggestions": [],
+        }
+
+    if effective.startswith("【分析健康报告") or any(k in effective for k in ("健康报告", "体检报告", "血常规", "低密度脂蛋白", "尿酸")):
+        return {
+            "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
+            "planned_tool_calls": []
+            if is_side_chat
+            else [{"name": "update_memory_preference", "args": {"action": "append_preference", "value": "近期关注体检指标（血脂/尿酸/维生素D）与清淡作息干预"}}],
+            "draft_reply": (
+                f"{title}，我已仔细读完这份健康报告，帮你把核心结论按轻重缓急拆清了：\n\n"
+                "• **需要留意的临界/偏高项**：\n"
+                "  1. **血脂 / 低密度脂蛋白 (LDL-C) 轻度偏高**：常见于久坐与外卖油脂偏多，暂无需焦虑，先通过饮食控油干预；\n"
+                "  2. **血尿酸偏临界 / 25-羟维生素 D 偏低**：室内办公日照少易缺维 D，平时注意每日饮水 ≥1800ml 并减少高汤海鲜配甜饮。\n"
+                "• **正常稳健项**：空腹血糖、肝肾基础功能均在健康参考区间内。\n"
+                "• **接下来 4 周微调建议**：每周保证 3 次晚餐后 25 分钟快走，每日随餐补充维生素 D3（800–1000 IU），3 个月后复查血脂与尿酸对比趋势。\n\n"
+                "报告已同步归档至「资源库 · 文件」，后续记录饮食时我也会自动结合这份指标帮你把关。"
+            ),
+            "suggestions": [],
+        }
+
+    if effective.startswith("【记录饮食") or any(k in effective for k in ("午餐：", "晚餐：", "加餐：", "早餐：")):
+        return {
+            "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
+            "planned_tool_calls": []
+            if is_side_chat
+            else [{"name": "update_memory_preference", "args": {"action": "append_preference", "value": f"饮食打卡记录：{effective[:42]}"}}],
+            "draft_reply": (
+                f"{title}，已为你完成这顿餐食的营养与热量估算并归档：\n\n"
+                "• **估算总热量**：约 **520 kcal**（负担适中，符合稳态控脂区间）\n"
+                "• **三大营养素结构**：\n"
+                "  - 优质蛋白质：约 **32g**（占比 26%，饱腹感扎实）\n"
+                "  - 复合碳水：约 **54g**（占比 44%，升糖较平稳）\n"
+                "  - 脂肪摄入：约 **16g**（占比 30%，油脂可控）\n"
+                "• **下一餐小建议**：晚餐或稍后记得多补一份深色绿叶菜与温水，今天整体营养结构很棒！"
+            ),
+            "suggestions": [],
+        }
+
+    if effective.startswith("快速记录：") or any(k in effective for k in ("空腹体重", "按时服用", "一觉睡够")):
+        clean_note = effective.replace("快速记录：", "").strip()
+        return {
+            "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
+            "planned_tool_calls": []
+            if is_side_chat
+            else [{"name": "update_memory_preference", "args": {"action": "append_preference", "value": f"健康状态记录：{clean_note}"}}],
+            "draft_reply": (
+                f"记下来啦，{title}！已把「{clean_note}」同步进你的健康状态时间线。\n"
+                "保持这种随手记一笔的轻松节奏就很好，满一周我会结合睡眠与饮食变化给你一份简短趋势小结。"
+            ),
+            "suggestions": [],
+        }
+
+    if effective.startswith(("【拍照上传：", "【上传图片：")):
+        return {
+            "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
+            "planned_tool_calls": [],
+            "draft_reply": (
+                f"{title}，图片已收到并自动归档至「资源库 · 影音内容」！\n\n"
+                "• 如果这是**菜单、账单或行程单**，回一句「帮我提取待办/核对忌口」我立刻拆好；\n"
+                "• 如果你想**按这张图的风格改图、换背景或生成动态短视频**，直接告诉我怎么改就行。"
+            ),
+            "suggestions": [],
+        }
+
+    if effective.startswith("【上传文件："):
+        has_snippet = "｜内容摘录：" in effective
+        snippet_preview = effective.split("｜内容摘录：", 1)[1].split("】", 1)[0][:220] if has_snippet else ""
+        return {
+            "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
+            "planned_tool_calls": [],
+            "draft_reply": (
+                f"{title}，文件已解析完毕并存入「资源库 · 文件」：\n\n"
+                + (
+                    f"• **原文核心摘录**：「{snippet_preview}…」\n"
+                    if snippet_preview
+                    else "• **归档状态**：文件结构校验通过，已建立全文检索索引；\n"
+                )
+                + "• **重点提炼**：核心信息清晰，可直接作为后续方案比对、周报汇总或跨文档问答的参考依据。\n\n"
+                "需要我基于这份文件改写一版精简摘要，还是提取里面的关键时间节点？"
+            ),
+            "suggestions": [],
+        }
+
     # ---------- 1) 多轮 AI 生图 & 生视频 ----------
     if effective in {"生成个图片", "生成图片", "生成一张图片", "画张图", "帮我画张图", "画个图"}:
         return {

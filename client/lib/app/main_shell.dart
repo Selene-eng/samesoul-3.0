@@ -3,9 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/providers/samesoul_providers.dart';
 import '../core/state/app_state.dart';
 import '../core/theme/samesoul_theme.dart';
-import '../features/chat/agent_trace_and_gateway_screen.dart';
+import '../core/utils/native_picker.dart';
+import '../features/chat/add_to_chat_sheet.dart';
 import '../features/chat/chat_screens.dart';
-import '../features/chat/doubao_rich_outputs.dart';
 import '../features/chat/muse_feed_and_drawer.dart';
 import '../features/me/me_screens.dart';
 import '../features/memory/memory_screens.dart';
@@ -59,114 +59,7 @@ class _MainShellState extends ConsumerState<MainShell> {
   }
 
   void _openPlusFeedSheet(BuildContext context, SamesoulAppState state) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: SamesoulColors.solidSurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(SamesoulRadius.lg)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 26),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('投喂给${state.agentName}（移动端高频入口）', style: SamesoulText.cardTitle),
-            const SizedBox(height: 4),
-            const Text('无需手动选分类，截图、微信记录、闪念语音丢进来自动归档', style: SamesoulText.rowSubtitle),
-            const SizedBox(height: 14),
-            SamesoulGroupedList(
-              children: [
-                SamesoulRow(
-                  leading: const Icon(Icons.desktop_windows_rounded, color: Color(0xFF1D6FE8)),
-                  title: '调用 @云电脑（Linux 24h 在线）',
-                  subtitle: '做降噪耳机对比表、深度调研文档、写网页小游戏',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const CloudComputerDetailScreen()),
-                    );
-                  },
-                ),
-                SamesoulRow(
-                  leading: const Icon(Icons.chat_rounded, color: Color(0xFF16A34A)),
-                  title: '模拟微信服务号「转发即记」',
-                  subtitle: '群消息合并转发，秒提承诺账本与回复草稿',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    state.simulateMobileEntry('wechat_forward');
-                    showSamesoulToast(context, '已解析微信转发记录 · 承诺 +1');
-                  },
-                ),
-                SamesoulRow(
-                  leading: const Icon(Icons.crop_free_rounded, color: SamesoulColors.brandBlue),
-                  title: '发送相册截图 / 轻敲手机背面分享',
-                  subtitle: '小红书餐厅收藏、机票账单自动核对家人忌口与日程',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    state.simulateMobileEntry('screenshot_todo');
-                    showSamesoulToast(context, '已解析截图并生成今日门禁确认卡');
-                  },
-                ),
-                SamesoulRow(
-                  leading: const Icon(Icons.headphones_rounded, color: Color(0xFF4F46E5)),
-                  title: '耳机 / 锁屏 5 秒闪念语音',
-                  subtitle: '一句话同时派发待办提醒与云端低价机票盯盘',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    state.simulateMobileEntry('voice_flash');
-                    showSamesoulToast(context, '闪念一语双办：待办 + 云端盯盘已启动');
-                  },
-                ),
-                SamesoulRow(
-                  leading: const Icon(Icons.palette_outlined, color: Color(0xFFEC4899)),
-                  title: 'AI 生成图片 / 治愈插画',
-                  subtitle: '多轮追问画风或一句话直出，自动归档至「资料库 · 影音内容」',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    state.setTab(0);
-                    state.sendChatMessage('生成个图片');
-                  },
-                ),
-                SamesoulRow(
-                  leading: const Icon(Icons.movie_creation_outlined, color: Color(0xFF7C3AED)),
-                  title: 'AI 生成动态短视频',
-                  subtitle: '支持大女主古装、街头慢镜头等主题，支持对话流内直接播放',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    state.setTab(0);
-                    state.sendChatMessage('生成个视频');
-                  },
-                ),
-                SamesoulRow(
-                  leading: const Icon(Icons.upload_file_rounded, color: Color(0xFFD97706)),
-                  title: '上传文档至记忆文件夹',
-                  subtitle: '支持 PDF / 表格 / Markdown，自动建立本地索引',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    state.addNoteToFolder('mf_about', '新上传参考资料.md', '通过底部快捷入口上传的个人参考资料，已挂载记忆范围锁。');
-                    state.addUploadedDoc('新上传参考资料.md', '通过底部快捷入口上传的个人参考资料，已挂载记忆范围锁。');
-                    state.setMemorySubTab(0);
-                    showSamesoulToast(context, '文档已存入记忆文件夹与资料库 · 亲密度 +2');
-                  },
-                ),
-                SamesoulRow(
-                  leading: const Icon(Icons.hub_outlined, color: Color(0xFF0F6CF2)),
-                  title: 'Agent 模型与输入输出链路配置',
-                  subtitle: '${state.hasLiveLlmGateway ? "已接入云端模型网关" : "五维输入 · Tool Calling · 四维输出"}（专属称呼：${state.userPreferredTitle}）',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const AgentModelGatewayScreen()),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
+    showAddToChatSheet(context, state);
   }
 
   @override
@@ -358,10 +251,12 @@ class _MainShellState extends ConsumerState<MainShell> {
                                 if (state.pendingChatQuote == null)
                                   InkWell(
                                     borderRadius: BorderRadius.circular(SamesoulRadius.pill),
-                                    onTap: () {
-                                      state.setTab(0);
-                                      state.simulateMobileEntry('screenshot_todo');
-                                      showSamesoulToast(context, '📷 已识图提取菜单/账单信息并自动核对家人忌口');
+                                    onTap: () async {
+                                      final picked = await pickNativeAttachment(accept: 'image/*', captureCamera: true);
+                                      if (picked != null) {
+                                        state.setTab(0);
+                                        await state.sendPickedAttachmentTurn(picked, intentKind: 'camera_photo');
+                                      }
                                     },
                                     child: const Padding(
                                       padding: EdgeInsets.all(6),

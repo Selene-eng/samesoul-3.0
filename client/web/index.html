@@ -95,6 +95,60 @@
         });
       });
     }
+    window.samesoulPickFile = function (accept, capture) {
+      return new Promise(function (resolve) {
+        var settled = false;
+        function finish(val) {
+          if (settled) return;
+          settled = true;
+          resolve(val);
+        }
+        var input = document.createElement('input');
+        input.type = 'file';
+        if (accept) input.accept = accept;
+        if (capture) input.setAttribute('capture', 'environment');
+        input.style.display = 'none';
+        document.body.appendChild(input);
+
+        input.addEventListener('cancel', function () {
+          input.remove();
+          finish(null);
+        });
+
+        input.addEventListener('change', function () {
+          var f = input.files && input.files[0];
+          input.remove();
+          if (!f) {
+            finish(null);
+            return;
+          }
+          var base = { name: f.name, size: f.size, type: f.type || '' };
+          var isImg = (f.type || '').indexOf('image/') === 0 || /\.(jpg|jpeg|png|webp|gif|bmp)$/i.test(f.name);
+          var isTxt = (f.type || '').indexOf('text/') === 0 || /\.(md|txt|csv|json|yaml|yml|log|html)$/i.test(f.name);
+          if (isImg && f.size <= 12 * 1024 * 1024) {
+            var r1 = new FileReader();
+            r1.onload = function () {
+              base.dataUrl = r1.result;
+              finish(JSON.stringify(base));
+            };
+            r1.onerror = function () { finish(JSON.stringify(base)); };
+            r1.readAsDataURL(f);
+          } else if (isTxt && f.size <= 2 * 1024 * 1024) {
+            var r2 = new FileReader();
+            r2.onload = function () {
+              base.textContent = String(r2.result || '').slice(0, 16000);
+              finish(JSON.stringify(base));
+            };
+            r2.onerror = function () { finish(JSON.stringify(base)); };
+            r2.readAsText(f);
+          } else {
+            finish(JSON.stringify(base));
+          }
+        });
+
+        input.click();
+      });
+    };
     window.addEventListener('flutter-first-frame', function () {
       var loader = document.getElementById('samesoul-loader');
       if (loader) {

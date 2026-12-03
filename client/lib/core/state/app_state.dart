@@ -7,6 +7,7 @@ import '../models/memory_models.dart';
 import '../models/work_models.dart';
 import '../network/samesoul_api_client.dart';
 import '../theme/samesoul_theme.dart';
+import '../utils/picked_attachment.dart';
 
 export '../models/chat_models.dart';
 export '../models/me_models.dart';
@@ -3480,6 +3481,26 @@ class SamesoulAppState extends ChangeNotifier {
           standaloneMedia: result.generatedMedia,
         ),
       );
+      if (result.generatedMedia!.isVideo) {
+        final shortBase = result.generatedMedia!.title
+            .replaceAll(RegExp(r'^(AI 短视频 · |古装)'), '')
+            .split('·')
+            .first
+            .trim();
+        final mp4Name = '${shortBase.isEmpty ? "视频成片" : shortBase}.mp4';
+        chatMessages.add(
+          ChatMessage(
+            isUser: false,
+            text: '',
+            fileAttachment: ChatFileCardAttachment(
+              fileName: mp4Name,
+              sizeLabel: '67 KB',
+              extension: 'MP4',
+              linkedMedia: result.generatedMedia,
+            ),
+          ),
+        );
+      }
       if (result.followUpBubbleText != null && result.followUpBubbleText!.isNotEmpty) {
         chatMessages.add(
           ChatMessage(
@@ -3507,6 +3528,107 @@ class SamesoulAppState extends ChangeNotifier {
 
   void setLibraryContentTab(int tab) {
     libraryContentTab = tab.clamp(0, 1);
+    notifyListeners();
+  }
+
+  /// 处理《添加到对话》6 大真实操作：拍照 / 上传图片 / 上传文件 / 分析健康报告 / 记录饮食
+  Future<void> sendPickedAttachmentTurn(
+    PickedChatAttachment picked, {
+    required String intentKind,
+  }) async {
+    final now = DateTime.now();
+    final timeStr = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+
+    String agentInstruction;
+    if (picked.isImage) {
+      final mediaItem = GeneratedMediaItem(
+        id: 'med_up_${now.millisecondsSinceEpoch}',
+        isVideo: false,
+        title: intentKind == 'diet_log' ? '饮食打卡 · ${picked.name}' : picked.name,
+        prompt: intentKind == 'diet_log'
+            ? '用户上传每日饮食实拍记录（${picked.formattedSize}）'
+            : '用户通过对话上传图片（${picked.formattedSize}）',
+        artPreset: 'cute_trio',
+        createdTime: '$timeStr · 对话上传',
+        networkUrl: picked.dataUrl,
+        memoryBytes: picked.bytes,
+      );
+      generatedMediaItems.insert(0, mediaItem);
+      chatMessages.add(
+        ChatMessage(
+          isUser: true,
+          text: '',
+          timeSeparator: timeStr,
+          standaloneMedia: mediaItem,
+        ),
+      );
+      agentInstruction = switch (intentKind) {
+        'diet_log' => '【记录饮食照片：${picked.name}】请帮我估算这顿餐食的热量与蛋白质、碳水、脂肪营养均衡度，并归档今日饮食记录',
+        'health_report' => '【分析健康报告图片：${picked.name}】请帮我详细解读这份健康体检报告的核心指标、异常/临界项与生活干预建议',
+        'camera_photo' => '【拍照上传：${picked.name}（${picked.formattedSize}）】我刚拍了这张照片发给你，请识别重点并直接给我处理建议',
+        _ => '【上传图片：${picked.name}（${picked.formattedSize}）】我上传了这张图片，已同步存入资源库影音内容，请帮我分析画面重点',
+      };
+    } else {
+      final docBody = (picked.textContent != null && picked.textContent!.trim().isNotEmpty)
+          ? picked.textContent!.trim()
+          : '文件名：${picked.name}\n大小：${picked.formattedSize}\n类型：${picked.extension}\n已通过「添加到对话」导入资源库。';
+      addUploadedDoc(picked.name, docBody);
+      final savedDocId = docs.first.id;
+      chatMessages.add(
+        ChatMessage(
+          isUser: true,
+          text: '',
+          timeSeparator: timeStr,
+          fileAttachment: ChatFileCardAttachment(
+            fileName: picked.name,
+            sizeLabel: picked.formattedSize,
+            extension: picked.extension,
+            contentPreview: docBody,
+            linkedDocId: savedDocId,
+          ),
+        ),
+      );
+      final snippet = picked.textContent != null && picked.textContent!.trim().isNotEmpty
+          ? '｜内容摘录：${picked.textContent!.trim().substring(0, picked.textContent!.trim().length > 600 ? 600 : picked.textContent!.trim().length)}'
+          : '';
+      agentInstruction = intentKind == 'health_report'
+          ? '【分析健康报告文件：${picked.name}（${picked.formattedSize}）$snippet】请帮我逐项分析这份健康报告的核心指标、偏高/不足项及饮食运动复查建议'
+          : '【上传文件：${picked.name}（${picked.formattedSize}）$snippet】请读取这份文件，直接提炼核心结论与可执行要点';
+    }
+
+    final placeholder = ChatMessage(
+      isUser: false,
+      text: '正在解析附件...',
+      isPendingThinking: true,
+    );
+    chatMessages.add(placeholder);
+    isStreamingTurn = true;
+    notifyListeners();
+
+    String streamedBuffer = '';
+    final result = await SamesoulAgentRuntime.executeTurn(
+      state: this,
+      userText: agentInstruction,
+      isSideChat: false,
+      onTokenDelta: (delta) {
+        streamedBuffer += delta;
+        placeholder
+          ..text = streamedBuffer
+          ..isPendingThinking = false;
+        notifyListeners();
+      },
+    );
+    isStreamingTurn = false;
+
+    placeholder
+      ..text = result.replyText
+      ..tag = null
+      ..richWidgetType = result.richWidgetType
+      ..actionLabel = result.actionLabel
+      ..actionRoute = result.actionRoute
+      ..agentTrace = result.trace
+      ..isPendingThinking = false;
+    intimacyScore += 4;
     notifyListeners();
   }
 
