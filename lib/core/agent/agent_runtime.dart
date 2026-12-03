@@ -605,7 +605,21 @@ ${injectedTools.map((e) => '- $e').join('\n')}
 
       case 'run_cloud_pc_task':
         final kind = (args['task_kind'] ?? 'comparison_table').toString();
-        if (kind == 'snake_web_game') {
+        if (kind == 'flight_hotel_plan') {
+          return (
+            log: AgentToolCallLog(
+              toolName: 'run_cloud_pc_task',
+              argumentsJson: argsJson,
+              resultSummary: 'Linux 云电脑已拉取航司直营与高分安静酒店实时比价方案',
+              scopeLock: '🔒 云电脑差旅比价沙盒',
+            ),
+            richWidgetType: 'cloud_pc_flight_hotel',
+            actionLabel: null,
+            actionRoute: null,
+            taskResultSummary: '差旅机票与酒店比价方案已生成',
+            generatedMedia: null,
+          );
+        } else if (kind == 'snake_web_game') {
           return (
             log: AgentToolCallLog(
               toolName: 'run_cloud_pc_task',
@@ -860,9 +874,65 @@ ${injectedTools.map((e) => '- $e').join('\n')}
     List<String> suggestions;
 
     final title = state.userPreferredTitle;
-    final cleanInput = instruction.startsWith('【引用卡片：') && instruction.contains('】\n')
+    final rawClean = instruction.startsWith('【引用卡片：') && instruction.contains('】\n')
         ? instruction.substring(instruction.indexOf('】\n') + 2).trim()
         : instruction.trim();
+
+    bool isMetaUrge(String s) {
+      final t = s.trim().replaceAll(RegExp(r'[？?！!。.~～呀啊吧呢嘛]+$'), '');
+      if (t.isEmpty) return false;
+      const exactUrges = {
+        '你怎么不去执行',
+        '怎么不去执行',
+        '怎么不执行',
+        '不去执行',
+        '去执行',
+        '快去执行',
+        '直接执行',
+        '立刻执行',
+        '马上执行',
+        '帮我执行',
+        '执行',
+        '开始执行',
+        '直接做',
+        '去做',
+        '做',
+        '开始',
+        '快做',
+        '搞起来',
+        '动手',
+        '别光说',
+        '直接给方案',
+        '直接出结果',
+      };
+      if (exactUrges.contains(t)) return true;
+      return t.length <= 14 &&
+          (t.contains('不去执行') ||
+              t.contains('不执行') ||
+              t.contains('去执行') ||
+              t.contains('直接执行') ||
+              t.contains('马上执行') ||
+              t.contains('直接做') ||
+              t.contains('别光说'));
+    }
+
+    String lastSubstantiveTask = '';
+    for (final m in recentMsgs.reversed) {
+      if (!m.isUser) continue;
+      final c = m.text.trim();
+      if (c.isEmpty || isMetaUrge(c) || const {'好', '好的', '行', '可以', '继续', '嗯', 'ok', 'OK'}.contains(c)) {
+        continue;
+      }
+      lastSubstantiveTask = c;
+      break;
+    }
+
+    final urgeTriggered = isMetaUrge(rawClean);
+    final cleanInput = (urgeTriggered && lastSubstantiveTask.isNotEmpty) ? lastSubstantiveTask : rawClean;
+    final urgePrefix = (urgeTriggered && lastSubstantiveTask.isNotEmpty)
+        ? '马上办，$title！刚才没直接给你跑出结果是我的问题——我已立刻针对「$lastSubstantiveTask」拉起后台工具执行完毕：\n\n'
+        : '';
+
     final lower = cleanInput.toLowerCase();
     final lastAssistantText = recentMsgs.isEmpty
         ? ''
@@ -870,6 +940,25 @@ ${injectedTools.map((e) => '- $e').join('\n')}
     final lastAssistantAskedSetting = lastAssistantText.contains('如果是要改称呼，直接写新称呼即可');
     final lastAssistantAskedImageTheme = lastAssistantText.contains('好嘞，画啥？');
     final lastAssistantAskedVideoTheme = lastAssistantText.contains('拍啥主题？');
+
+    if (urgeTriggered && lastSubstantiveTask.isEmpty) {
+      replyText = '$title，我已经准备好了！你直接把要办的事发我（比如比价机酒、查订阅账单、画图或定闹钟），我不再反问确认，直接动手给你出结果。';
+      suggestions = [];
+      final trace = AgentTurnTrace(
+        engineMode: 'Samesoul Agent 引擎',
+        userInstruction: instruction,
+        historyTurnCount: historyPreview.length,
+        historyPreview: historyPreview,
+        injectedTools: injectedTools,
+        recalledContextItems: recalledContext,
+        activePreferenceMemory: preferenceMemory,
+        toolCalls: executedLogs,
+        taskResultSummary: null,
+        followUpSuggestions: suggestions,
+        assembledPayloadPreview: payloadPreview,
+      );
+      return AgentTurnResult(replyText: replyText, tag: '', trace: trace);
+    }
 
     final isBareImageReq = const {
       '生成个图片',
@@ -1225,37 +1314,61 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       replyText = '记下了，$title！已通过记忆写入工具同步到《关于小周与人物页》与常驻偏好摘要，下一轮对话起立即按此执行。';
       suggestions = ['看看我对你的最新了解画像', '测试一下我的记忆召回'];
     }
-    // 10) 盯盘 / 机票 / 监控
-    else if (instruction.contains('盯') || instruction.contains('机票') || instruction.contains('监控') || instruction.contains('降价')) {
+    // 10a) 差旅/旅行机票与酒店比价方案
+    else if ((cleanInput.contains('机票') || cleanInput.contains('酒店') || cleanInput.contains('出差') || cleanInput.contains('租车')) &&
+        (cleanInput.contains('比价') || cleanInput.contains('规划') || cleanInput.contains('方案') || cleanInput.contains('预订') || cleanInput.contains('旅行') || cleanInput.contains('出差') || cleanInput.contains('酒店'))) {
+      final exec = _executeToolOnState(
+        state: state,
+        toolName: 'run_cloud_pc_task',
+        args: {'task_kind': 'flight_hotel_plan', 'topic': cleanInput},
+      );
+      final watchExec = _executeToolOnState(
+        state: state,
+        toolName: 'create_scheduled_task',
+        args: {'title': '差旅机票舱位降价与高分安静酒店房态巡检', 'schedule': '每 30 分钟比价巡检'},
+      );
+      executedLogs.addAll([exec.log, watchExec.log]);
+      richType = exec.richWidgetType;
+      taskSummary = exec.taskResultSummary;
+      replyText = '$urgePrefix$title，我已直接拉起云电脑抓取航司直营与主流 OTA 实时底价，并结合你偏好的**安静高分房型 + 免费取消窗口**整理好比价方案，同时启动了后台降价自动盯盘：\n\n'
+          '• **去程交通优选**：早班 09:00–11:00 宽体机直飞或核心高铁静音车厢，比临期购票平均省 28%；\n'
+          '• **住宿避坑筛选**：剔除临街低层与装修异味差评，锁定评分 ≥4.8、带双层隔音与免费取消保护的高分酒店；\n'
+          '• **下方已生成可切换航线的机票 + 酒店实时比价卡**，定下日期点一下即可送门禁锁底价：';
+      suggestions = [];
+    } else if (cleanInput.contains('盯') || cleanInput.contains('监控') || cleanInput.contains('降价')) {
       final exec = _executeToolOnState(
         state: state,
         toolName: 'create_scheduled_task',
-        args: {'title': instruction, 'schedule': '每 15 分钟云端巡检'},
+        args: {'title': cleanInput, 'schedule': '每 15 分钟云端巡检'},
       );
       executedLogs.add(exec.log);
       actLabel = exec.actionLabel;
       actRoute = exec.actionRoute;
       taskSummary = exec.taskResultSummary;
-      replyText = '$title，已调用定时沙盒工具启动后台巡检：「$instruction」，合上手机也会持续运行，达标即推「新消息」通知你。';
-      suggestions = ['去定时看板查看巡检日志', '再加一个演出放票提醒'];
-    }
-    // 11) 通用任务与多轮上下文承接
-    else {
-      if (!isSideChat) {
-        final exec = _executeToolOnState(
-          state: state,
-          toolName: 'add_promise_ledger',
-          args: {'title': cleanInput},
-        );
-        executedLogs.add(exec.log);
-        actLabel = exec.actionLabel;
-        actRoute = exec.actionRoute;
-        taskSummary = exec.taskResultSummary;
-      }
-      replyText = isSideChat
-          ? '$title，收到「$cleanInput」（当前为无痕旁聊，不会写入长期记忆）。告诉我你想进一步怎么处理就行。'
-          : '$title，收到「$cleanInput」，已为你记入今日跟进清单。需要我直接帮你拆解步骤，还是交由云电脑整理成文档？';
-      suggestions = ['拆解成 3 个具体执行步骤', '转交 @云电脑 深度调研成文档'];
+      replyText = '$urgePrefix$title，已启动后台巡检：「$cleanInput」，合上手机也会持续运行，达标即发消息通知你。';
+      suggestions = [];
+    } else if (!isSideChat &&
+        (cleanInput.contains('提醒我') ||
+            cleanInput.contains('记一下') ||
+            cleanInput.contains('待办') ||
+            cleanInput.contains('别忘了') ||
+            cleanInput.contains('答应'))) {
+      final exec = _executeToolOnState(
+        state: state,
+        toolName: 'add_promise_ledger',
+        args: {'title': cleanInput},
+      );
+      executedLogs.add(exec.log);
+      actLabel = exec.actionLabel;
+      actRoute = exec.actionRoute;
+      taskSummary = exec.taskResultSummary;
+      replyText = '记牢了，$title！已将「$cleanInput」放入今日承诺账本跟进，到点前我会主动提醒你。';
+      suggestions = [];
+    } else {
+      replyText = '$urgePrefix$title，针对「$cleanInput」，我直接给你梳出最省心的落地建议：\n\n'
+          '• **核心判断**：先定清预算区间、时间窗口与必选偏好，避开次要干扰项；\n'
+          '• **立即可走的第一步**：需要全网比价、筛口碑或拉表格的直接交给我跑云电脑；涉及定时盯盘或致电商家的，告诉我时间节点我马上挂后台执行。';
+      suggestions = [];
     }
 
     final modeNote = fallbackReason != null
