@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
-import '../me/family_and_mall_screens.dart';
 import '../me/me_screens.dart';
+import '../memory/muse_resource_library_screen.dart';
 import '../work/work_screens.dart';
 import 'chat_screens.dart';
+import 'media_generation_widgets.dart';
 
 /// 1:1 复刻 Muse 截图 #12：左上角 `=` 圆形浮动菜单按钮
 class MuseCircleMenuButton extends StatelessWidget {
@@ -136,16 +137,56 @@ class _MuseFloatingAvatarBadgeState extends State<MuseFloatingAvatarBadge> with 
   }
 }
 
-/// 1:1 复刻 Muse 截图 #12：左侧全局导航抽屉（选项卡 + 创建空间 + 旁聊 + 底部设置/搜索/新对话三联栏）
+/// 1:1 像素级复刻截图 1 & 4：左侧全局导航抽屉（5 项可长按拖拽排序选项卡 + 创建空间 + 旁聊 + 底部「⚙️ + 🔍 搜索 + 📝」三联栏）
 class SamesoulMuseDrawer extends StatelessWidget {
-  const SamesoulMuseDrawer({super.key});
+  const SamesoulMuseDrawer({super.key, this.currentRouteKey});
+  final String? currentRouteKey; // 'chat' | 'feed' | 'ideas' | 'goals' | 'library'
+
+  String _resolveActiveKey(SamesoulAppState state) {
+    if (currentRouteKey != null) return currentRouteKey!;
+    if (state.activeTab == 2 && state.taskLibraryMode == 2) return 'goals';
+    if (state.activeTab == 3) return 'library';
+    return 'chat';
+  }
+
+  (String label, Widget Function(bool selected) iconBuilder) _tabMeta(String key) {
+    switch (key) {
+      case 'chat':
+        return (
+          '主聊天',
+          (sel) => Icon(sel ? Icons.chat_bubble_rounded : Icons.chat_bubble_outline_rounded, size: 22, color: const Color(0xFF111111)),
+        );
+      case 'feed':
+        return (
+          '动态',
+          (sel) => Icon(sel ? Icons.newspaper_rounded : Icons.newspaper_outlined, size: 22, color: const Color(0xFF111111)),
+        );
+      case 'ideas':
+        return (
+          '点子',
+          (sel) => Icon(sel ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded, size: 22, color: const Color(0xFF111111)),
+        );
+      case 'goals':
+        return (
+          '目标',
+          (sel) => Icon(sel ? Icons.check_box_rounded : Icons.check_box_outlined, size: 22, color: const Color(0xFF111111)),
+        );
+      default:
+        return (
+          '资源库',
+          (sel) => MuseLibraryShapesIcon(filled: sel, size: 21, color: const Color(0xFF111111)),
+        );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = SamesoulScope.of(context);
+    final activeKey = _resolveActiveKey(state);
+    final order = state.drawerTabOrder;
 
     return Drawer(
-      width: 308,
+      width: 304,
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.white,
       shape: const RoundedRectangleBorder(
@@ -155,18 +196,12 @@ class SamesoulMuseDrawer extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 1. 顶部品牌名
+            // 1. 顶部纯净品牌标题（对齐截图 1，无冗余蓝色徽标）
             Padding(
-              padding: const EdgeInsets.fromLTRB(22, 16, 18, 12),
-              child: Row(
-                children: [
-                  Text(
-                    state.agentName,
-                    style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w900, color: Color(0xFF111111)),
-                  ),
-                  const SizedBox(width: 8),
-                  const SamesoulBadge.blue('Samesoul 3.0'),
-                ],
+              padding: const EdgeInsets.fromLTRB(22, 18, 18, 16),
+              child: Text(
+                state.agentName,
+                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Color(0xFF111111), letterSpacing: -0.3),
               ),
             ),
 
@@ -175,131 +210,106 @@ class SamesoulMuseDrawer extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 children: [
                   const Padding(
-                    padding: EdgeInsets.only(left: 8, top: 4),
-                    child: Text('选项卡', style: TextStyle(fontSize: 12, color: Color(0xFF8E8E93), fontWeight: FontWeight.w600)),
+                    padding: EdgeInsets.only(left: 10, top: 2),
+                    child: Text('选项卡', style: TextStyle(fontSize: 12.5, color: Color(0xFF9CA3AF), fontWeight: FontWeight.w500)),
                   ),
                   const Padding(
-                    padding: EdgeInsets.only(left: 8, top: 2, bottom: 8),
-                    child: Text('你可以点选快速切换核心工作区', style: TextStyle(fontSize: 13, color: Color(0xFF6E6E73))),
+                    padding: EdgeInsets.only(left: 10, top: 4, bottom: 10),
+                    child: Text('你可以长按来重新排序', style: TextStyle(fontSize: 13.5, color: Color(0xFF6B7280))),
                   ),
 
-                  _DrawerNavItem(
-                    icon: Icons.chat_bubble_outline_rounded,
-                    activeIcon: Icons.chat_bubble_rounded,
-                    label: '主聊天',
-                    selected: state.activeTab == 0,
-                    onTap: () {
-                      Navigator.pop(context);
-                      state.setTab(0);
-                    },
-                  ),
-                  _DrawerNavItem(
-                    icon: Icons.explore_outlined,
-                    activeIcon: Icons.explore_rounded,
-                    label: '猜你想要',
-                    selected: state.activeTab == 1 && state.todayPrimaryView == 0,
-                    onTap: () {
-                      Navigator.pop(context);
-                      state.setTodayPrimaryView(0);
-                      state.setTab(1);
-                    },
-                  ),
-                  _DrawerNavItem(
-                    icon: Icons.newspaper_outlined,
-                    activeIcon: Icons.newspaper_rounded,
-                    label: '动态',
-                    selected: false,
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MuseFeedScreen()));
-                    },
-                  ),
-                  _DrawerNavItem(
-                    icon: Icons.lightbulb_outline_rounded,
-                    activeIcon: Icons.lightbulb_rounded,
-                    label: '点子',
-                    selected: false,
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MuseIdeasFullScreen()));
-                    },
-                  ),
-                  _DrawerNavItem(
-                    icon: Icons.check_box_outlined,
-                    activeIcon: Icons.check_box_rounded,
-                    label: '目标',
-                    selected: state.activeTab == 2 && state.taskLibraryMode == 2,
-                    onTap: () {
-                      Navigator.pop(context);
-                      state.setTaskViewMode(2);
-                    },
-                  ),
-                  _DrawerNavItem(
-                    icon: Icons.widgets_outlined,
-                    activeIcon: Icons.widgets_rounded,
-                    label: '记忆与资源库',
-                    selected: state.activeTab == 3,
-                    onTap: () {
-                      Navigator.pop(context);
-                      state.setTab(3);
-                    },
-                  ),
-                  _DrawerNavItem(
-                    icon: Icons.maps_home_work_outlined,
-                    activeIcon: Icons.maps_home_work_rounded,
-                    label: '家庭空间 & 硬件商城',
-                    selected: false,
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FamilySpaceScreen()));
+                  // 真实支持长按拖拽重新排序的 5 大核心选项卡（主聊天 / 动态 / 点子 / 目标 / 资源库）
+                  ReorderableListView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    buildDefaultDragHandles: false,
+                    itemCount: order.length,
+                    onReorderItem: state.reorderDrawerTabs,
+                    proxyDecorator: (child, _, _) => Material(
+                      color: Colors.white,
+                      elevation: 6,
+                      borderRadius: BorderRadius.circular(14),
+                      child: child,
+                    ),
+                    itemBuilder: (context, index) {
+                      final key = order[index];
+                      final meta = _tabMeta(key);
+                      final selected = key == activeKey;
+                      return ReorderableDelayedDragStartListener(
+                        key: ValueKey('drawer_tab_$key'),
+                        index: index,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () {
+                              final nav = Navigator.of(context);
+                              nav.pop(); // 关闭抽屉
+                              navigateMuseWorkspaceTab(context, state, key);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11.5),
+                              decoration: BoxDecoration(
+                                color: selected ? const Color(0xFFECEEF1) : Colors.transparent,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Row(
+                                children: [
+                                  meta.$2(selected),
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Text(
+                                      meta.$1,
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                                        color: const Color(0xFF111111),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
                     },
                   ),
 
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Divider(height: 1, color: Color(0xFFEAECEF)),
-                  ),
+                  const SizedBox(height: 12),
 
-                  // 2. 创建空间（1:1 复刻截图 #12 蓝色圆角方底 + 图标 + 说明文案）
+                  // 2. 创建空间（1:1 复刻截图 1 蓝色线框 `[+]` + 蓝色「创建空间」+ 灰色说明文案）
                   InkWell(
                     borderRadius: BorderRadius.circular(12),
                     onTap: () {
                       Navigator.pop(context);
                       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SpaceCreateScreen()));
                     },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                       child: Row(
                         children: [
-                          Container(
-                            width: 26,
-                            height: 26,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF1D5BD6),
-                              borderRadius: BorderRadius.circular(7),
-                            ),
-                            child: const Icon(Icons.add_rounded, size: 18, color: Colors.white),
-                          ),
-                          const SizedBox(width: 12),
-                          const Text(
+                          Icon(Icons.add_box_outlined, size: 22, color: Color(0xFF1D5BD6)),
+                          SizedBox(width: 13),
+                          Text(
                             '创建空间',
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Color(0xFF1D5BD6)),
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: Color(0xFF1D5BD6)),
                           ),
                         ],
                       ),
                     ),
                   ),
                   const Padding(
-                    padding: EdgeInsets.fromLTRB(8, 2, 8, 8),
+                    padding: EdgeInsets.fromLTRB(10, 4, 10, 10),
                     child: Text(
-                      '打造你的专属应用。为你关注的内容添加新空间，并植入常驻值班专家。',
-                      style: TextStyle(fontSize: 13, color: Color(0xFF6E6E73), height: 1.4),
+                      '打造你的专属应用。拖放即可为上方选项卡重新排序，或为你关注的内容添加新空间。',
+                      style: TextStyle(fontSize: 13.5, color: Color(0xFF6B7280), height: 1.48),
                     ),
                   ),
                   for (final sp in state.spaces)
                     ListTile(
                       dense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 10),
                       leading: Text(sp.emoji, style: const TextStyle(fontSize: 18)),
                       title: Text(sp.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                       subtitle: Text(sp.goalTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
@@ -309,45 +319,41 @@ class SamesoulMuseDrawer extends StatelessWidget {
                       },
                     ),
 
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Divider(height: 1, color: Color(0xFFEAECEF)),
-                  ),
+                  const SizedBox(height: 16),
 
-                  // 3. 旁聊（Side Chats）
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('旁聊', style: TextStyle(fontSize: 12, color: Color(0xFF8E8E93), fontWeight: FontWeight.w600)),
-                        GestureDetector(
-                          onTap: () {
-                            Navigator.pop(context);
-                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SideChatScreen()));
-                          },
-                          child: const Text('+ 新旁聊', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1D5BD6))),
-                        ),
-                      ],
+                  // 3. 旁聊（1:1 对齐截图 1 & 4「旁聊 / 你发起的旁聊会显示在这里。」）
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10),
+                    child: Text('旁聊', style: TextStyle(fontSize: 12.5, color: Color(0xFF9CA3AF), fontWeight: FontWeight.w500)),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(10, 4, 10, 6),
+                    child: Text(
+                      '你发起的旁聊会显示在这里。',
+                      style: TextStyle(fontSize: 13.5, color: Color(0xFF9CA3AF)),
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  ListTile(
-                    dense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                    leading: const Icon(Icons.forum_outlined, size: 18, color: Color(0xFF6E6E73)),
-                    title: const Text('帮我挑个周末安静的本帮菜', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
-                    subtitle: const Text('无痕沙盒进行中 · 点击继续', style: TextStyle(fontSize: 11.5, color: Color(0xFF8E8E93))),
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SideChatScreen()));
-                    },
-                  ),
+                  if (state.sideChatMessages.isNotEmpty)
+                    ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                      leading: const Icon(Icons.forum_outlined, size: 18, color: Color(0xFF6E6E73)),
+                      title: Text(
+                        state.sideChatMessages.firstWhere((m) => m.isUser, orElse: () => state.sideChatMessages.first).text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
+                      ),
+                      onTap: () {
+                        Navigator.pop(context);
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SideChatScreen()));
+                      },
+                    ),
                 ],
               ),
             ),
 
-            // 4. 抽屉底部三联栏（1:1 复刻截图 #12：左齿轮设置 + 中胶囊搜索 + 右新建对话）
+            // 4. 抽屉底部三联栏（1:1 复刻截图 4 红框：左齿轮设置 + 中胶囊「🔍 搜索」跳转全屏搜索页 + 右新建旁聊）
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
               child: Row(
@@ -361,7 +367,7 @@ class SamesoulMuseDrawer extends StatelessWidget {
                       width: 44,
                       height: 44,
                       decoration: const BoxDecoration(
-                        color: Color(0xFFF2F2F7),
+                        color: Color(0xFFF1F2F5),
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(Icons.settings_outlined, size: 21, color: Color(0xFF111111)),
@@ -372,21 +378,27 @@ class SamesoulMuseDrawer extends StatelessWidget {
                     child: GestureDetector(
                       onTap: () {
                         Navigator.pop(context);
-                        state.setTab(3);
-                        showSamesoulToast(context, '已跳转至记忆库，可点击右上角「搜索」检索全量档案');
+                        Navigator.of(context).push(
+                          PageRouteBuilder<void>(
+                            pageBuilder: (_, _, _) => const MuseGlobalSearchScreen(),
+                            transitionDuration: const Duration(milliseconds: 160),
+                            reverseTransitionDuration: const Duration(milliseconds: 140),
+                            transitionsBuilder: (_, anim, _, child) => FadeTransition(opacity: anim, child: child),
+                          ),
+                        );
                       },
                       child: Container(
                         height: 44,
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF2F2F7),
+                          color: const Color(0xFFF1F2F5),
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: const Row(
                           children: [
-                            Icon(Icons.search_rounded, size: 19, color: Color(0xFF111111)),
+                            Icon(Icons.search_rounded, size: 20, color: Color(0xFF111111)),
                             SizedBox(width: 8),
-                            Text('搜索', style: TextStyle(fontSize: 15, color: Color(0xFF8E8E93))),
+                            Text('搜索', style: TextStyle(fontSize: 15.5, color: Color(0xFF8E939D))),
                           ],
                         ),
                       ),
@@ -404,7 +416,7 @@ class SamesoulMuseDrawer extends StatelessWidget {
                       width: 44,
                       height: 44,
                       decoration: const BoxDecoration(
-                        color: Color(0xFFF2F2F7),
+                        color: Color(0xFFF1F2F5),
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(Icons.edit_square, size: 19, color: Color(0xFF111111)),
@@ -420,51 +432,342 @@ class SamesoulMuseDrawer extends StatelessWidget {
   }
 }
 
-class _DrawerNavItem extends StatelessWidget {
-  const _DrawerNavItem({
-    required this.icon,
-    required this.activeIcon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
+/// 1:1 像素级复刻截图 5：独立《搜索》全屏页（左上「搜索」大标题 + 居中「🔍 搜索消息」空态 + 底部贴键盘「⚙️ + 🔍 搜索输入框 + ✕」三联栏 + 实时全文检索跳转）
+class MuseGlobalSearchScreen extends StatefulWidget {
+  const MuseGlobalSearchScreen({super.key});
 
-  final IconData icon;
-  final IconData activeIcon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
+  @override
+  State<MuseGlobalSearchScreen> createState() => _MuseGlobalSearchScreenState();
+}
+
+class _MuseGlobalSearchScreenState extends State<MuseGlobalSearchScreen> {
+  final TextEditingController _ctrl = TextEditingController();
+  final FocusNode _focusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl.addListener(() => setState(() {}));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focusNode.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = SamesoulScope.of(context);
+    final q = _ctrl.text.trim().toLowerCase();
+
+    final matchedChats = q.isEmpty
+        ? const <ChatMessage>[]
+        : state.chatMessages.where((m) => m.text.trim().isNotEmpty && m.text.toLowerCase().contains(q)).toList();
+
+    final matchedSideChats = q.isEmpty
+        ? const <ChatMessage>[]
+        : state.sideChatMessages.where((m) => m.text.trim().isNotEmpty && m.text.toLowerCase().contains(q)).toList();
+
+    final matchedDocs = q.isEmpty
+        ? const <DocItem>[]
+        : state.docs
+            .where((d) => d.title.toLowerCase().contains(q) || d.content.toLowerCase().contains(q))
+            .toList();
+
+    final matchedMedia = q.isEmpty
+        ? const <GeneratedMediaItem>[]
+        : state.generatedMediaItems
+            .where((m) => m.title.toLowerCase().contains(q) || m.prompt.toLowerCase().contains(q))
+            .toList();
+
+    final hasResults =
+        matchedChats.isNotEmpty || matchedSideChats.isNotEmpty || matchedDocs.isNotEmpty || matchedMedia.isNotEmpty;
+
+    return Scaffold(
+      backgroundColor: Colors.white,
+      resizeToAvoidBottomInset: true,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 1. 左上角大粗体「搜索」（1:1 复刻截图 5）
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(22, 18, 22, 10),
+                  child: Text(
+                    '搜索',
+                    style: TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF111111),
+                      letterSpacing: -0.4,
+                    ),
+                  ),
+                ),
+
+                // 2. 主体区域：未输入时居中「🔍 搜索消息」，输入后实时分组展示命中结果
+                Expanded(
+                  child: q.isEmpty
+                      ? const Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.search_rounded, size: 60, color: Color(0xFF6B7280)),
+                              SizedBox(height: 12),
+                              Text(
+                                '搜索消息',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w400,
+                                  color: Color(0xFF71717A),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : !hasResults
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.search_off_rounded, size: 50, color: Color(0xFF9CA3AF)),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    '未找到包含「${_ctrl.text.trim()}」的消息或资源',
+                                    style: const TextStyle(fontSize: 14.5, color: Color(0xFF8E939D)),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : ListView(
+                              padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
+                              children: [
+                                if (matchedChats.isNotEmpty) ...[
+                                  _SearchGroupTitle('主聊天消息 (${matchedChats.length})'),
+                                  for (final msg in matchedChats)
+                                    ListTile(
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                      leading: CircleAvatar(
+                                        radius: 18,
+                                        backgroundColor: const Color(0xFFF1F2F5),
+                                        child: Icon(
+                                          msg.isUser ? Icons.person_outline_rounded : Icons.chat_bubble_outline_rounded,
+                                          size: 18,
+                                          color: const Color(0xFF111111),
+                                        ),
+                                      ),
+                                      title: Text(
+                                        msg.isUser ? state.userPreferredTitle : state.agentName,
+                                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Color(0xFF374151)),
+                                      ),
+                                      subtitle: Text(
+                                        msg.text.replaceAll('\n', ' '),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 14.5, color: Color(0xFF111111), height: 1.4),
+                                      ),
+                                      onTap: () {
+                                        navigateMuseWorkspaceTab(context, state, 'chat');
+                                        state.prepareQuoteChatDraft(
+                                          displayTitle: msg.text.replaceAll('\n', ' ').length > 24
+                                              ? '${msg.text.replaceAll('\n', ' ').substring(0, 24)}…'
+                                              : msg.text.replaceAll('\n', ' '),
+                                          fullContext: msg.text,
+                                          draftPrompt: '',
+                                        );
+                                      },
+                                    ),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (matchedSideChats.isNotEmpty) ...[
+                                  _SearchGroupTitle('旁聊记录 (${matchedSideChats.length})'),
+                                  for (final msg in matchedSideChats)
+                                    ListTile(
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                      leading: const CircleAvatar(
+                                        radius: 18,
+                                        backgroundColor: Color(0xFFF1F2F5),
+                                        child: Icon(Icons.forum_outlined, size: 18, color: Color(0xFF111111)),
+                                      ),
+                                      title: const Text('旁聊', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                                      subtitle: Text(
+                                        msg.text,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 14.5, color: Color(0xFF111111)),
+                                      ),
+                                      onTap: () {
+                                        Navigator.pushReplacement(
+                                          context,
+                                          MaterialPageRoute(builder: (_) => const SideChatScreen()),
+                                        );
+                                      },
+                                    ),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (matchedDocs.isNotEmpty) ...[
+                                  _SearchGroupTitle('资源库 · 文件 (${matchedDocs.length})'),
+                                  for (final doc in matchedDocs)
+                                    ListTile(
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                      leading: MuseFoldedFileIcon(
+                                        ext: doc.title.contains('.') ? doc.title.split('.').last.toUpperCase() : 'MD',
+                                      ),
+                                      title: Text(
+                                        doc.title.replaceAll(RegExp(r'^[📄📎]\s*'), ''),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF111111)),
+                                      ),
+                                      subtitle: Text(
+                                        doc.content.replaceAll('\n', ' '),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+                                      ),
+                                      onTap: () {
+                                        final cleanTitle = doc.title.replaceAll(RegExp(r'^[📄📎]\s*'), '');
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) => MuseDocumentReaderScreen(
+                                              title: cleanTitle,
+                                              ext: cleanTitle.contains('.') ? cleanTitle.split('.').last.toUpperCase() : 'MD',
+                                              initialContent: doc.content,
+                                              originHint: doc.originChatHint,
+                                              onSave: (updated) => state.updateDocContent(doc.id, updated),
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (matchedMedia.isNotEmpty) ...[
+                                  _SearchGroupTitle('资源库 · 影音内容 (${matchedMedia.length})'),
+                                  for (final m in matchedMedia)
+                                    ListTile(
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                      leading: CircleAvatar(
+                                        radius: 18,
+                                        backgroundColor: const Color(0xFFF1F2F5),
+                                        child: Icon(
+                                          m.isVideo ? Icons.play_circle_outline_rounded : Icons.image_outlined,
+                                          size: 19,
+                                          color: const Color(0xFF111111),
+                                        ),
+                                      ),
+                                      title: Text(m.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                                      subtitle: Text(m.prompt, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280))),
+                                      onTap: () => showGeneratedMediaLightbox(context, m),
+                                    ),
+                                ],
+                              ],
+                            ),
+                ),
+
+                // 3. 底部贴键盘三联输入栏（1:1 复刻截图 5：左 ⚙️ + 中胶囊「🔍 |搜索」 + 右 ✕）
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        onTap: () {
+                          Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FullSettingsScreen()));
+                        },
+                        child: Container(
+                          width: 44,
+                          height: 44,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFF1F2F5),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.settings_outlined, size: 21, color: Color(0xFF111111)),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Container(
+                          height: 46,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F2F5),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.search_rounded, size: 20, color: Color(0xFF111111)),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: _ctrl,
+                                  focusNode: _focusNode,
+                                  autofocus: true,
+                                  cursorColor: const Color(0xFF1D6FE8),
+                                  cursorWidth: 2.0,
+                                  style: const TextStyle(fontSize: 16, color: Color(0xFF111111)),
+                                  decoration: const InputDecoration(
+                                    hintText: '搜索',
+                                    hintStyle: TextStyle(fontSize: 16, color: Color(0xFF8E939D)),
+                                    border: InputBorder.none,
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.symmetric(vertical: 10),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      GestureDetector(
+                        onTap: () {
+                          if (_ctrl.text.isNotEmpty) {
+                            _ctrl.clear();
+                            _focusNode.requestFocus();
+                          } else {
+                            Navigator.of(context).pop();
+                          }
+                        },
+                        child: Container(
+                          width: 44,
+                          height: 44,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFF1F2F5),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.close_rounded, size: 21, color: Color(0xFF111111)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchGroupTitle extends StatelessWidget {
+  const _SearchGroupTitle(this.text);
+  final String text;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-          decoration: BoxDecoration(
-            color: selected ? const Color(0xFFEAECEF) : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            children: [
-              Icon(selected ? activeIcon : icon, size: 21, color: const Color(0xFF111111)),
-              const SizedBox(width: 13),
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: const Color(0xFF111111),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+      padding: const EdgeInsets.only(bottom: 6, top: 4),
+      child: Text(
+        text,
+        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF8E939D)),
       ),
     );
   }
@@ -592,88 +895,80 @@ class MuseFeedScreen extends StatelessWidget {
     final state = SamesoulScope.of(context);
 
     return Scaffold(
+      drawer: const SamesoulMuseDrawer(currentRouteKey: 'feed'),
       backgroundColor: Colors.white,
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: SafeArea(
-            child: Column(
-              children: [
-                // 顶部 Muse 悬浮导航栏（返回 + 居中呼吸虚拟形象胶囊 + 右侧双滑块「动态版块说明」）
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      GestureDetector(
-                        onTap: () => Navigator.pop(context),
-                        child: Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: const Color(0xFFE5E7EB)),
-                            boxShadow: SamesoulShadow.card,
+      body: Builder(
+        builder: (innerCtx) => Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: SafeArea(
+              child: Column(
+                children: [
+                  // 顶部悬浮导航栏（左 `=` 抽屉 + 居中呼吸虚拟形象胶囊 + 右侧双滑块「动态版块说明」）
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        MuseCircleMenuButton(
+                          onTap: () => Scaffold.of(innerCtx).openDrawer(),
+                        ),
+                        const MuseFloatingAvatarBadge(),
+                        GestureDetector(
+                          onTap: () => _openFeedInstructionDarkModal(context, state),
+                          child: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: const Color(0xFFE5E7EB)),
+                              boxShadow: SamesoulShadow.card,
+                            ),
+                            child: const Icon(Icons.tune_rounded, size: 20, color: Color(0xFF111111)),
                           ),
-                          child: const Icon(Icons.arrow_back_ios_new_rounded, size: 17, color: Color(0xFF111111)),
-                        ),
-                      ),
-                      const MuseFloatingAvatarBadge(),
-                      GestureDetector(
-                        onTap: () => _openFeedInstructionDarkModal(context, state),
-                        child: Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: const Color(0xFFE5E7EB)),
-                            boxShadow: SamesoulShadow.card,
-                          ),
-                          child: const Icon(Icons.tune_rounded, size: 20, color: Color(0xFF111111)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 32),
-                    children: [
-                      const Text(
-                        '动态',
-                        style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: Color(0xFF111111)),
-                      ),
-                      const SizedBox(height: 16),
-
-                      for (final post in state.museFeedPosts) ...[
-                        _MuseFeedPostRow(
-                          post: post,
-                          onLike: () => state.toggleFeedPostReaction(post.id, isLike: true),
-                          onDislike: () => state.toggleFeedPostReaction(post.id, isLike: false),
-                          onDiscuss: () {
-                            Navigator.pop(context);
-                            state.setTab(0);
-                            state.sendChatMessage(
-                              post.isProactiveAction && post.actionPrompt != null
-                                  ? post.actionPrompt!
-                                  : '聊聊刚才动态里的「${post.title}」，对我的当前安排有什么建议？',
-                            );
-                          },
-                          onInfo: () => showSamesoulToast(context, '📌 推荐依据：${post.sourceInfo}'),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 18),
-                          child: Divider(height: 1, color: Color(0xFFEAECEF)),
                         ),
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
+
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(18, 4, 18, 32),
+                      children: [
+                        const Text(
+                          '动态',
+                          style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: Color(0xFF111111)),
+                        ),
+                        const SizedBox(height: 16),
+
+                        for (final post in state.museFeedPosts) ...[
+                          _MuseFeedPostRow(
+                            post: post,
+                            onLike: () => state.toggleFeedPostReaction(post.id, isLike: true),
+                            onDislike: () => state.toggleFeedPostReaction(post.id, isLike: false),
+                            onDiscuss: () {
+                              navigateMuseWorkspaceTab(context, state, 'chat');
+                              state.sendChatMessage(
+                                post.isProactiveAction && post.actionPrompt != null
+                                    ? post.actionPrompt!
+                                    : '聊聊刚才动态里的「${post.title}」，对我的当前安排有什么建议？',
+                              );
+                            },
+                            onInfo: () => showSamesoulToast(context, '📌 推荐依据：${post.sourceInfo}'),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 18),
+                            child: Divider(height: 1, color: Color(0xFFEAECEF)),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const MuseWorkspaceBottomBar(activeKey: 'feed'),
+                ],
+              ),
             ),
           ),
         ),
@@ -1059,112 +1354,104 @@ class MuseIdeasFullScreen extends StatelessWidget {
     final state = SamesoulScope.of(context);
 
     return Scaffold(
+      drawer: const SamesoulMuseDrawer(currentRouteKey: 'ideas'),
       backgroundColor: const Color(0xFFFCFCFC),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: SafeArea(
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      GestureDetector(
-                        onTap: () => Navigator.pop(context),
-                        child: Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: const Color(0xFFE5E7EB)),
-                            boxShadow: SamesoulShadow.card,
-                          ),
-                          child: const Icon(Icons.arrow_back_ios_new_rounded, size: 17, color: Color(0xFF111111)),
+      body: Builder(
+        builder: (innerCtx) => Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: SafeArea(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        MuseCircleMenuButton(
+                          onTap: () => Scaffold.of(innerCtx).openDrawer(),
                         ),
-                      ),
-                      const MuseFloatingAvatarBadge(),
-                      const SizedBox(width: 42),
-                    ],
+                        const MuseFloatingAvatarBadge(),
+                        const SizedBox(width: 42),
+                      ],
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 36),
-                    children: [
-                      for (final sec in _sections) ...[
-                        Padding(
-                          padding: const EdgeInsets.only(top: 10, bottom: 14),
-                          child: Text(
-                            sec.$1,
-                            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Color(0xFF111111)),
-                          ),
-                        ),
-                        for (final item in sec.$2) ...[
-                          InkWell(
-                            borderRadius: BorderRadius.circular(14),
-                            onTap: () {
-                              Navigator.pop(context);
-                              state.setTab(0);
-                              state.sendChatMessage(item.$5);
-                              showSamesoulToast(context, '💡 已将点子派发给${state.agentName}开始执行');
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Container(
-                                    width: 52,
-                                    height: 52,
-                                    decoration: BoxDecoration(
-                                      color: item.$2,
-                                      borderRadius: BorderRadius.circular(15),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: Text(item.$1, style: const TextStyle(fontSize: 25)),
-                                  ),
-                                  const SizedBox(width: 14),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          item.$3,
-                                          style: const TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w800,
-                                            color: Color(0xFF111111),
-                                            height: 1.32,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 5),
-                                        Text(
-                                          item.$4,
-                                          style: const TextStyle(
-                                            fontSize: 14,
-                                            color: Color(0xFF66686B),
-                                            height: 1.45,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(18, 4, 18, 36),
+                      children: [
+                        for (final sec in _sections) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10, bottom: 14),
+                            child: Text(
+                              sec.$1,
+                              style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Color(0xFF111111)),
                             ),
                           ),
-                          const Divider(height: 1, color: Color(0xFFE9EAEC)),
+                          for (final item in sec.$2) ...[
+                            InkWell(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () {
+                                navigateMuseWorkspaceTab(context, state, 'chat');
+                                state.sendChatMessage(item.$5);
+                                showSamesoulToast(context, '💡 已将点子派发给${state.agentName}开始执行');
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      width: 52,
+                                      height: 52,
+                                      decoration: BoxDecoration(
+                                        color: item.$2,
+                                        borderRadius: BorderRadius.circular(15),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Text(item.$1, style: const TextStyle(fontSize: 25)),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            item.$3,
+                                            style: const TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFF111111),
+                                              height: 1.32,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 5),
+                                          Text(
+                                            item.$4,
+                                            style: const TextStyle(
+                                              fontSize: 14,
+                                              color: Color(0xFF66686B),
+                                              height: 1.45,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const Divider(height: 1, color: Color(0xFFE9EAEC)),
+                          ],
+                          const SizedBox(height: 12),
                         ],
-                        const SizedBox(height: 12),
                       ],
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                  const MuseWorkspaceBottomBar(activeKey: 'ideas'),
+                ],
+              ),
             ),
           ),
         ),

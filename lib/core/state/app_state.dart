@@ -895,6 +895,9 @@ class SamesoulAppState extends ChangeNotifier {
     'glasses': false,
   };
 
+  List<String> drawerTabOrder = ['chat', 'feed', 'ideas', 'goals', 'library'];
+  late Map<String, String> systemMemoryFiles;
+
   SamesoulAppState() {
     _initDefaults();
   }
@@ -2192,11 +2195,27 @@ class SamesoulAppState extends ChangeNotifier {
       ),
     ];
 
+    systemMemoryFiles = {
+      'MEMORY.md': '# MEMORY.md · 常驻核心记忆索引\n\n- 每日凌晨 03:00 自动归并对话关键事实与长期偏好\n- 当前专属称呼：$userPreferredTitle',
+      'USER.md': '# USER.md · 用户画像与边界设定\n\n- 城市与职业：上海 · 高级 AI 产品经理\n- 表达偏好：结论先行、少客套话、直接执行出结果',
+      'RULES.md': '# RULES.md · Sentinel 门禁与主动分寸规则\n\n1. 涉及对外发消息、拨打电话、下单付款一律先经 Sentinel 门禁确认\n2. 后台巡检正常时保持静默，仅在触发阈值变化时主动提醒',
+      'SOUL.md': '# SOUL.md · 人格与陪伴基调\n\n- 我是你的个人 AI 伙伴「$agentName」，替你多想一步、主动把事办妥',
+      'HEARTBEAT.md': '# HEARTBEAT.md · 定时守护任务清单\n\n- 07:07 每日精选 5 个英语核心词推送\n- 08:15 早间主动简报',
+    };
+
     docs = [
       DocItem(
+        id: 'doc_0',
+        title: 'healthcheck-blindspot-fix-draft.md',
+        subtitle: 'MD',
+        isAiGenerated: true,
+        originChatHint: '产生自云电脑后台巡检与盲区修复草稿',
+        content: '# Healthcheck Blindspot Fix Draft\n\n1. **问题定位**：原轮询探活仅校验 HTTP 200，未覆盖流式连接假死与桥接队列积压场景。\n2. **修复策略**：新增端到端语义探针与 15 分钟错误计数滑动窗口，累计超阈值自动触发容器热自愈。',
+      ),
+      DocItem(
         id: 'doc_1',
-        title: '📄 目标公司与岗位调研',
-        subtitle: '来自「求职」空间 · 昨天',
+        title: '目标公司与岗位调研.md',
+        subtitle: 'MD',
         isAiGenerated: true,
         originChatHint: '产生自对话：「帮我准备一下周三的产品经理面试」',
         content: '1. 核心业务：面向多端与穿戴硬件的个人 AI 助手（Personal Agent）\n2. 岗位侧重：四栏清晰心智（对话/事务/记忆/我的）、长期记忆准确性与主动分寸感\n3. 面试高频追问：留存漏斗归因分析（你 11/18 提过担心此轮，建议提前准备案例）',
@@ -4319,17 +4338,52 @@ class SamesoulAppState extends ChangeNotifier {
   }
 
   void addUploadedDoc(String title, String content) {
+    final cleanTitle = title.replaceAll(RegExp(r'^[📄📎]\s*'), '').trim();
+    final finalTitle = cleanTitle.isEmpty ? 'new-note.md' : cleanTitle;
+    final ext = finalTitle.contains('.') ? finalTitle.split('.').last.toUpperCase() : 'MD';
     docs.insert(
       0,
       DocItem(
         id: 'doc_${DateTime.now().millisecondsSinceEpoch}',
-        title: '📎 ${title.trim().isEmpty ? "新上传个人资料.md" : title.trim()}',
-        subtitle: '刚刚上传 · 支持文档问答',
+        title: finalTitle,
+        subtitle: ext,
         isAiGenerated: false,
         content: content.trim().isEmpty ? '用户手动上传至资料库，可供授权空间与全局对话检索。' : content.trim(),
       ),
     );
     intimacyScore += 2;
+    notifyListeners();
+  }
+
+  void renameDoc(String docId, String newTitle) {
+    final trimmed = newTitle.trim();
+    if (trimmed.isEmpty) return;
+    for (final d in docs) {
+      if (d.id == docId) d.title = trimmed;
+    }
+    notifyListeners();
+  }
+
+  void deleteDoc(String docId) {
+    docs.removeWhere((d) => d.id == docId);
+    notifyListeners();
+  }
+
+  void deleteGeneratedMedia(String mediaId) {
+    generatedMediaItems.removeWhere((m) => m.id == mediaId);
+    notifyListeners();
+  }
+
+  void updateSystemMemoryFile(String filename, String content) {
+    systemMemoryFiles[filename] = content;
+    notifyListeners();
+  }
+
+  void reorderDrawerTabs(int oldIndex, int newIndex) {
+    if (oldIndex < 0 || oldIndex >= drawerTabOrder.length) return;
+    if (newIndex < 0 || newIndex >= drawerTabOrder.length) return;
+    final moved = drawerTabOrder.removeAt(oldIndex);
+    drawerTabOrder.insert(newIndex, moved);
     notifyListeners();
   }
 

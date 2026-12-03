@@ -4,6 +4,7 @@ import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
 import '../me/me_screens.dart';
+import '../memory/muse_resource_library_screen.dart';
 import '../work/work_screens.dart';
 import 'briefing_edit_screen.dart';
 import 'doubao_for_you_feed.dart';
@@ -50,10 +51,13 @@ class _ChatHomeTabState extends State<ChatHomeTab> {
       case 'work_tasks':
         state.setTaskViewMode(1);
       case 'mem_docs':
-        state.setMemorySubTab(3);
-        state.setLibraryContentTab(0);
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const MuseResourceLibraryScreen(initialTab: 0)),
+        );
       case 'mem_media':
-        state.openMediaGalleryTab();
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const MuseResourceLibraryScreen(initialTab: 1)),
+        );
       case 'mem_archive':
         state.setMemorySubTab(0);
       case 'mem_rec':
