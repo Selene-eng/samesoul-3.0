@@ -1,7 +1,7 @@
 import time
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.agent.checkpointer import get_checkpointer, list_thread_checkpoints
@@ -30,6 +30,7 @@ from app.schemas.api_schemas import (
     VideoTaskPromoteDraftRequest,
     VideoTaskResponseSchema,
 )
+from app.services.phone_reminder_service import build_calendar_feed_ics, build_single_event_ics
 from app.services.seedance_service import (
     apply_ark_webhook_payload,
     media_record_to_schema,
@@ -97,6 +98,11 @@ def bootstrap_state(db: Session = Depends(get_db)) -> dict:
                 "id": t.id,
                 "title": t.title,
                 "schedule_cron": t.schedule_cron,
+                "fire_date": t.fire_date,
+                "fire_hour": t.fire_hour,
+                "fire_minute": t.fire_minute,
+                "repeat_rule": t.repeat_rule,
+                "is_alarm": t.is_alarm,
                 "status_badge": t.status_badge,
                 "active": t.active,
             }
@@ -308,6 +314,72 @@ def for_you_feedback(
     )
     db.commit()
     return {"id": item.id, "feedback_state": item.feedback_state}
+
+
+@router.get("/calendar/samesoul.ics")
+def get_samesoul_calendar_subscription_feed(db: Session = Depends(get_db)) -> Response:
+    """提供标准 RFC 5545 iCalendar 订阅流（iPhone / Android 订阅 webcal:// 后自动同步所有手机提醒）。"""
+    tasks = db.scalars(
+        select(ScheduledTaskRecord)
+        .where(ScheduledTaskRecord.active.is_(True))
+        .order_by(ScheduledTaskRecord.created_at.desc())
+    ).all()
+    ics_text = build_calendar_feed_ics(list(tasks))
+    return Response(
+        content=ics_text.encode("utf-8"),
+        media_type="text/calendar; charset=utf-8",
+        headers={
+            "Content-Disposition": 'inline; filename="samesoul.ics"',
+            "Cache-Control": "no-cache, max-age=60",
+        },
+    )
+
+
+@router.get("/reminders/{task_id}/calendar.ics")
+def download_single_reminder_ics(
+    task_id: str,
+    title: str | None = None,
+    fire_date: str | None = None,
+    hour: int | None = None,
+    minute: int | None = None,
+    repeat_rule: str = "NONE",
+    is_alarm: bool = True,
+    db: Session = Depends(get_db),
+) -> Response:
+    """下载单条日程/闹钟标准 .ics 文件，iPhone Safari / Android 浏览器点开直接写入手机自带日历并设响铃提醒。"""
+    rec = db.get(ScheduledTaskRecord, task_id)
+    if rec is not None:
+        ev_title = title or rec.title
+        ev_date = fire_date or rec.fire_date or "2026-12-04"
+        ev_hour = hour if hour is not None else (rec.fire_hour if rec.fire_hour is not None else 9)
+        ev_min = minute if minute is not None else (rec.fire_minute if rec.fire_minute is not None else 0)
+        ev_repeat = repeat_rule if repeat_rule != "NONE" else (rec.repeat_rule or "NONE")
+        ev_alarm = rec.is_alarm if title is None else is_alarm
+    else:
+        ev_title = title or "Samesoul 手机提醒"
+        ev_date = fire_date or "2026-12-04"
+        ev_hour = hour if hour is not None else 9
+        ev_min = minute if minute is not None else 0
+        ev_repeat = repeat_rule
+        ev_alarm = is_alarm
+
+    ics_text = build_single_event_ics(
+        task_id=task_id,
+        title=ev_title,
+        fire_date=ev_date,
+        hour=ev_hour,
+        minute=ev_min,
+        repeat_rule=ev_repeat,
+        is_alarm=ev_alarm,
+    )
+    return Response(
+        content=ics_text.encode("utf-8"),
+        media_type="text/calendar; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="samesoul_{task_id}.ics"',
+            "Cache-Control": "no-cache",
+        },
+    )
 
 
 @router.patch("/settings/profile")

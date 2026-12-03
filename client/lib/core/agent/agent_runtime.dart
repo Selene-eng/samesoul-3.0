@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import '../network/samesoul_api_client.dart';
 import '../state/app_state.dart';
 import '../utils/live_weather_client.dart';
+import '../utils/phone_reminder_bridge.dart';
 import 'http_post_stub.dart'
     if (dart.library.js_interop) 'http_post_web.dart'
     if (dart.library.io) 'http_post_io.dart';
@@ -1532,6 +1534,22 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       actRoute = exec.actionRoute;
       taskSummary = exec.taskResultSummary;
       replyText = '$urgePrefix$title，已启动后台巡检：「$cleanInput」，合上手机也会持续运行，达标即发消息通知你。';
+      suggestions = [];
+    }
+    // 10d) 手机原生闹钟与日历预定（Android 原生时钟 + iOS EventKit/快捷指令 + Web .ics 日历同步）
+    else if (PhoneReminderItem.isAlarmOrReminderIntent(cleanInput)) {
+      final parsed = PhoneReminderItem.parseChineseLocal(cleanInput);
+      final exec = _executeToolOnState(
+        state: state,
+        toolName: 'create_scheduled_task',
+        args: {'title': parsed.title, 'schedule': '${parsed.repeatLabel} ${parsed.timeText}'},
+      );
+      executedLogs.add(exec.log);
+      richType = parsed.toDescriptor();
+      taskSummary = '手机提醒已就绪：${parsed.repeatLabel} ${parsed.timeText} · ${parsed.title}';
+      unawaited(PhoneReminderBridge.autoSyncIfNativeMobile(parsed));
+      replyText = '好嘞，已为你排好手机${parsed.isAlarm ? "闹钟" : "日程提醒"}：**${parsed.repeatLabel} ${parsed.timeText} · ${parsed.title}**。'
+          '手机 App 端会自动写入系统闹钟/日历；点下方卡片可一键写入手机系统闹钟或导出 `.ics` 日历：';
       suggestions = [];
     }
     // 11) 明确待办指令才写入承诺账本；其余开放式提问直接给出实质建议，彻底告别复读机

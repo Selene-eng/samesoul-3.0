@@ -7,7 +7,20 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Samesoul 3 0</string>
+	<string>Samesoul 3.0</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>用于将小同为您创建的日程与闹钟提醒直接写入 iPhone 系统日历</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>用于将小同为您创建的日程与闹钟提醒直接写入 iPhone 系统日历并按时响铃</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>用于将小同为您设置的待办与到点提醒直接写入 iPhone 系统提醒事项</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>用于将小同为您设置的待办与到点提醒直接写入 iPhone 系统提醒事项</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>shortcuts</string>
+		<string>calshow</string>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

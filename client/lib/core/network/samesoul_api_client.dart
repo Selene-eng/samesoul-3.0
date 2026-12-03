@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import '../agent/agent_runtime.dart';
 import '../agent/http_post_stub.dart'
@@ -5,6 +6,7 @@ import '../agent/http_post_stub.dart'
     if (dart.library.io) '../agent/http_post_io.dart';
 import '../config/api_config.dart';
 import '../state/app_state.dart';
+import '../utils/phone_reminder_bridge.dart';
 import 'http_get_stub.dart'
     if (dart.library.js_interop) 'http_get_web.dart'
     if (dart.library.io) 'http_get_io.dart';
@@ -121,6 +123,18 @@ class SamesoulApiClient {
     if (deltas['new_scheduled_task'] is Map<String, dynamic>) {
       final st = deltas['new_scheduled_task'] as Map<String, dynamic>;
       state.addSandboxWatchTask((st['title'] ?? '服务端定时任务').toString());
+      if (st['auto_sync_phone'] == true) {
+        final phoneItem = PhoneReminderItem(
+          taskId: (st['id'] ?? 'st_phone').toString(),
+          title: (st['raw_title'] ?? st['title'] ?? '日程提醒').toString(),
+          fireDate: (st['fire_date'] ?? '2026-12-04').toString(),
+          hour: (st['hour'] as num?)?.toInt() ?? 9,
+          minute: (st['minute'] as num?)?.toInt() ?? 0,
+          repeatRule: (st['repeat_rule'] ?? 'NONE').toString(),
+          isAlarm: st['is_alarm'] != false,
+        );
+        unawaited(PhoneReminderBridge.autoSyncIfNativeMobile(phoneItem));
+      }
     }
     if (deltas['new_for_you'] is Map<String, dynamic>) {
       final fy = deltas['new_for_you'] as Map<String, dynamic>;

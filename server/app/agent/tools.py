@@ -14,6 +14,7 @@ from app.models.entities import (
     VideoGenerationTaskRecord,
 )
 from app.schemas.api_schemas import GeneratedMediaSchema, ToolCallLogSchema
+from app.services.phone_reminder_service import parse_chinese_alarm_or_reminder
 from app.services.seedance_service import (
     generate_seedream_image,
     media_record_to_schema,
@@ -391,22 +392,60 @@ def execute_tool_with_scope_lock(
         }
 
     if tool_name == "create_scheduled_task":
-        title = str(args.get("title", "定时主动推送任务"))
-        schedule = str(args.get("schedule", "每天 07:07"))
-        task = ScheduledTaskRecord(id=f"st_{ts}", title=title, schedule_cron=schedule)
+        raw_title = str(args.get("title", "定时主动推送任务")).strip()
+        raw_schedule = str(args.get("schedule", "每天 09:00")).strip()
+        parsed = parse_chinese_alarm_or_reminder(f"{raw_schedule} {raw_title}")
+        fire_date = str(args.get("fire_date") or parsed.fire_date)
+        fire_hour = int(args["hour"]) if args.get("hour") is not None else parsed.hour
+        fire_minute = int(args["minute"]) if args.get("minute") is not None else parsed.minute
+        repeat_rule = str(args.get("repeat_rule") or parsed.repeat_rule).upper()
+        is_alarm = bool(args["is_alarm"]) if args.get("is_alarm") is not None else parsed.is_alarm
+        emit_phone_card = bool(args.get("emit_phone_card", False))
+
+        task_id = f"st_{ts}"
+        task = ScheduledTaskRecord(
+            id=task_id,
+            title=raw_title,
+            schedule_cron=raw_schedule,
+            fire_date=fire_date,
+            fire_hour=fire_hour,
+            fire_minute=fire_minute,
+            repeat_rule=repeat_rule,
+            is_alarm=is_alarm,
+            status_badge="已就绪 · 支持写入手机" if emit_phone_card else "定时运行中",
+        )
         db.add(task)
         db.commit()
+
+        descriptor = (
+            f"phone_alarm_card:{task_id}|{raw_title.replace('|', ' ')}|{fire_date}|"
+            f"{fire_hour:02d}:{fire_minute:02d}|{repeat_rule}|{1 if is_alarm else 0}"
+        )
         return {
             "log": ToolCallLogSchema(
                 tool_name=tool_name,
                 arguments_json=args_json,
-                result_summary=f"已落库注册定时任务：{schedule} · {title}",
-                scope_lock="🔒 任务与定时调度器",
+                result_summary=f"已落库并生成手机系统闹钟/日历预定项：{raw_schedule} · {raw_title}",
+                scope_lock="🔒 手机闹钟与日历调度器",
             ),
+            "rich_widget_type": descriptor if emit_phone_card else None,
             "action_label": "查看任务与定时",
             "action_route": "work_tasks",
-            "task_result_summary": f"定时任务已建好：{schedule} · {title}",
-            "state_delta": {"new_scheduled_task": {"id": task.id, "title": f"{schedule} · {title}"}},
+            "task_result_summary": f"手机提醒已就绪：{raw_schedule} · {raw_title}",
+            "state_delta": {
+                "new_scheduled_task": {
+                    "id": task.id,
+                    "title": f"{raw_schedule} · {raw_title}",
+                    "raw_title": raw_title,
+                    "schedule": raw_schedule,
+                    "fire_date": fire_date,
+                    "hour": fire_hour,
+                    "minute": fire_minute,
+                    "repeat_rule": repeat_rule,
+                    "is_alarm": is_alarm,
+                    "auto_sync_phone": emit_phone_card,
+                }
+            },
         }
 
     if tool_name == "create_sentinel_approval":

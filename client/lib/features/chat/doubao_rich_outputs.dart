@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
+import '../../core/utils/phone_reminder_bridge.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
 
 /// 根据 ChatMessage.richWidgetType 分发豆包同款富交互输出卡片
@@ -16,6 +17,12 @@ class DoubaoRichMessageAttachment extends StatelessWidget {
     if (type == 'doubao_route_map' || type.startsWith('doubao_route_map:')) {
       final regionKey = type.contains(':') ? type.split(':').last : 'zhengzhou';
       return DoubaoRouteMapCard(initialRegionKey: regionKey);
+    }
+    if (type.startsWith('phone_alarm_card:')) {
+      final parsed = PhoneReminderItem.tryParseDescriptor(type);
+      if (parsed != null) {
+        return PhoneAlarmBookingCard(item: parsed);
+      }
     }
     return switch (type) {
       'cloud_pc_table' => const CloudPcHeadphoneTableCard(),
@@ -2031,6 +2038,334 @@ class _CloudPcFlightHotelCardState extends State<CloudPcFlightHotelCard> {
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 手机系统闹钟 & 日历预定卡片（全套打通：Android 原生闹钟 + iOS EventKit 日历/快捷指令 + Web .ics / webcal 订阅）
+class PhoneAlarmBookingCard extends StatefulWidget {
+  const PhoneAlarmBookingCard({super.key, required this.item});
+  final PhoneReminderItem item;
+
+  @override
+  State<PhoneAlarmBookingCard> createState() => _PhoneAlarmBookingCardState();
+}
+
+class _PhoneAlarmBookingCardState extends State<PhoneAlarmBookingCard> {
+  String? _statusBanner;
+  bool _synced = false;
+  bool _busy = false;
+
+  Future<void> _handleWriteAlarm() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final res = await PhoneReminderBridge.setPhoneAlarm(widget.item);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _synced = res.ok || _synced;
+      _statusBanner = res.message;
+    });
+    showSamesoulToast(context, res.ok ? '✓ ${res.message}' : '⚠ ${res.message}');
+  }
+
+  Future<void> _handleWriteCalendar() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final state = SamesoulScope.of(context);
+    final res = await PhoneReminderBridge.addToPhoneCalendar(
+      widget.item,
+      backendBaseUrl: state.backendBaseUrl,
+    );
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _synced = res.ok || _synced;
+      _statusBanner = res.message;
+    });
+    showSamesoulToast(context, res.ok ? '✓ ${res.message}' : '⚠ ${res.message}');
+  }
+
+  void _showSubscribeSheet() {
+    final state = SamesoulScope.of(context);
+    final webcalUrl = PhoneReminderBridge.buildSubscriptionWebcalUrl(state.backendBaseUrl);
+    final httpUrl = '${state.backendBaseUrl.replaceAll(RegExp(r'/+$'), '')}/v1/calendar/samesoul.ics';
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4.5,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD1D5DB),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              '手机自动同步订阅（一次绑定，永久生效）',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF111111)),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              '绑定后，以后你在电脑或网页对小同说的每一个闹钟与开会提醒，都会自动同步进手机系统「日历」并按时响铃：',
+              style: TextStyle(fontSize: 13, color: Color(0xFF4B5563), height: 1.45),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF3F6FB),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFDBE5F5)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '个人日历订阅源 (webcal / .ics)',
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF1D6FE8)),
+                  ),
+                  const SizedBox(height: 4),
+                  SelectableText(
+                    webcalUrl,
+                    style: const TextStyle(fontSize: 12, fontFamily: 'monospace', color: Color(0xFF1F2937)),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              '• iPhone：设置 → 日历 → 账户 → 添加账户 → 其他 → 添加已订阅的日历 → 粘贴上方链接\n'
+              '• 安卓手机：安装 Samesoul 安卓 App 可直接静默写系统「时钟」闹钟；或通过系统日历/Google 日历导入 .ics\n'
+              '• iPhone 系统「时钟」快捷指令（可选 2 步）：新建名为「Samesoul设闹钟」的快捷指令 → 按“|”拆分输入文本 → 调用「创建闹钟」',
+              style: TextStyle(fontSize: 12, color: Color(0xFF6B7280), height: 1.55),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () {
+                      Clipboard.setData(ClipboardData(text: webcalUrl));
+                      Navigator.pop(ctx);
+                      showSamesoulToast(context, '✓ 已复制手机日历订阅地址');
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF111827),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Text(
+                        '复制 webcal 订阅地址',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: () {
+                    PhoneReminderBridge.openSubscriptionLink(httpUrl);
+                    Navigator.pop(ctx);
+                    showSamesoulToast(context, '✓ 已拉起 .ics 全量日历订阅文件');
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFBFDBFE)),
+                    ),
+                    child: const Text(
+                      '下载全量 .ics',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF1D6FE8)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final isNative = PhoneReminderBridge.isNativeAndroid || PhoneReminderBridge.isNativeIos;
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFF8FAFF), Color(0xFFEEF4FF)],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFD7E5FA)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1D6FE8),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(
+                  item.isAlarm ? Icons.alarm_rounded : Icons.event_available_rounded,
+                  size: 19,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: Color(0xFF111827)),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      item.repeatLabel,
+                      style: const TextStyle(fontSize: 12, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                item.timeText,
+                style: const TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFF111827),
+                  letterSpacing: -0.6,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: _synced || isNative ? const Color(0xFFECFDF5) : Colors.white.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: _synced || isNative ? const Color(0xFFA7F3D0) : const Color(0xFFE2E8F0),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  _synced || isNative ? Icons.check_circle_rounded : Icons.phone_iphone_rounded,
+                  size: 14,
+                  color: _synced || isNative ? const Color(0xFF059669) : const Color(0xFF475569),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _statusBanner ??
+                        (isNative
+                            ? '已自动调用本机系统通道同步闹钟/日历，也可点下方按钮再次确认'
+                            : '支持写入 Android 系统时钟、iPhone 日历/快捷指令，或跨端 .ics 同步'),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.35,
+                      color: _synced || isNative ? const Color(0xFF047857) : const Color(0xFF475569),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  onTap: _handleWriteAlarm,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1D6FE8),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      _busy ? '同步中…' : '写入手机闹钟',
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: GestureDetector(
+                  onTap: _handleWriteCalendar,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(color: const Color(0xFFCBD5E1)),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Text(
+                      '写入手机日历 (.ics)',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF1F2937)),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 7),
+          GestureDetector(
+            onTap: _showSubscribeSheet,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              alignment: Alignment.center,
+              child: const Text(
+                '📲 订阅手机日历（绑定一次，电脑说提醒手机自动响）',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF1D6FE8)),
+              ),
+            ),
           ),
         ],
       ),

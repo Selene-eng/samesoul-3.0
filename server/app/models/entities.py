@@ -95,6 +95,11 @@ class ScheduledTaskRecord(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     title: Mapped[str] = mapped_column(String(240))
     schedule_cron: Mapped[str] = mapped_column(String(120))
+    fire_date: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    fire_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fire_minute: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    repeat_rule: Mapped[str] = mapped_column(String(24), default="NONE")  # NONE | DAILY | WEEKDAYS | WEEKLY
+    is_alarm: Mapped[bool] = mapped_column(Boolean, default=True)
     status_badge: Mapped[str] = mapped_column(String(64), default="定时运行中")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now)
@@ -189,6 +194,11 @@ def ensure_media_schema_columns(db: Session) -> None:
         "ALTER TABLE generated_media ADD COLUMN ratio VARCHAR(24)",
         "ALTER TABLE generated_media ADD COLUMN resolution VARCHAR(24)",
         "ALTER TABLE generated_media ADD COLUMN error_message TEXT",
+        "ALTER TABLE scheduled_tasks ADD COLUMN fire_date VARCHAR(16)",
+        "ALTER TABLE scheduled_tasks ADD COLUMN fire_hour INTEGER",
+        "ALTER TABLE scheduled_tasks ADD COLUMN fire_minute INTEGER",
+        "ALTER TABLE scheduled_tasks ADD COLUMN repeat_rule VARCHAR(24) DEFAULT 'NONE'",
+        "ALTER TABLE scheduled_tasks ADD COLUMN is_alarm BOOLEAN DEFAULT 1",
     ]
     for stmt in alter_stmts:
         try:

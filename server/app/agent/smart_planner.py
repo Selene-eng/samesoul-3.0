@@ -7,6 +7,10 @@ import re
 from typing import Any
 from app.models.entities import UserProfile
 from app.services.live_weather import fetch_live_weather_report, is_weather_query
+from app.services.phone_reminder_service import (
+    is_phone_alarm_or_reminder_intent,
+    parse_chinese_alarm_or_reminder,
+)
 
 _WEEKDAYS_ZH = ("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
 
@@ -622,6 +626,41 @@ def match_deterministic_action_turn(
                 {"name": "create_scheduled_task", "args": {"title": effective, "schedule": "每 15 分钟云端巡检"}}
             ],
             "draft_reply": f"{urge_prefix}{title}，已为你启动后台自动巡检：「{effective}」，合上页面也会持续监控，达标立刻发消息通知你。",
+            "suggestions": [],
+        }
+
+    # ---------- 6.5) 手机原生闹钟与日历预定（Android 时钟 + iOS EventKit/快捷指令 + 跨端 .ics 日历订阅） ----------
+    wants_sync_prev_alarm = (
+        any(k in effective for k in ("手机上", "手机闹钟", "系统闹钟", "写进手机", "写入手机", "同步到手机", "手机里"))
+        and any(k in last_assistant for k in ("闹钟", "提醒", "日程", "开会"))
+    )
+    if is_phone_alarm_or_reminder_intent(effective) or wants_sync_prev_alarm:
+        source_text = effective
+        if wants_sync_prev_alarm and not is_phone_alarm_or_reminder_intent(effective):
+            source_text = f"{last_user_task} {last_assistant}".strip()
+        parsed_rem = parse_chinese_alarm_or_reminder(source_text)
+        kind_label = "闹钟" if parsed_rem.is_alarm else "日程提醒"
+        return {
+            "engine_mode": "LangGraph + 手机原生闹钟/日历引擎",
+            "planned_tool_calls": [
+                {
+                    "name": "create_scheduled_task",
+                    "args": {
+                        "title": parsed_rem.title,
+                        "schedule": parsed_rem.schedule_display,
+                        "fire_date": parsed_rem.fire_date,
+                        "hour": parsed_rem.hour,
+                        "minute": parsed_rem.minute,
+                        "repeat_rule": parsed_rem.repeat_rule,
+                        "is_alarm": parsed_rem.is_alarm,
+                        "emit_phone_card": True,
+                    },
+                }
+            ],
+            "draft_reply": (
+                f"好嘞，已为你排好手机{kind_label}：**{parsed_rem.schedule_display} · {parsed_rem.title}**。"
+                "手机 App 端会自动写入系统闹钟/日历；当前网页端可点下方卡片一键写入手机系统闹钟或导入 `.ics` 日历（订阅一次后，以后说的提醒都会自动出现在手机里）："
+            ),
             "suggestions": [],
         }
 
