@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
+import '../me/agent_control_and_share_screens.dart';
 import '../me/me_screens.dart';
 import '../memory/muse_resource_library_screen.dart';
 import '../work/work_screens.dart';
@@ -77,7 +78,9 @@ class _MuseFloatingAvatarBadgeState extends State<MuseFloatingAvatarBadge> with 
 
     return GestureDetector(
       onTap: () {
-        state.toggleMuseConnectingState();
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const AgentControlCenterScreen()),
+        );
       },
       child: AnimatedBuilder(
         animation: _ctrl,
@@ -276,7 +279,10 @@ class SamesoulMuseDrawer extends StatelessWidget {
                     },
                   ),
 
-                  const SizedBox(height: 12),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                    child: Divider(height: 1, thickness: 0.8, color: Color(0xFFF0F0F2)),
+                  ),
 
                   // 2. 创建空间（1:1 复刻截图 1 蓝色线框 `[+]` + 蓝色「创建空间」+ 灰色说明文案）
                   InkWell(
@@ -319,7 +325,10 @@ class SamesoulMuseDrawer extends StatelessWidget {
                       },
                     ),
 
-                  const SizedBox(height: 16),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                    child: Divider(height: 1, thickness: 0.8, color: Color(0xFFF0F0F2)),
+                  ),
 
                   // 3. 旁聊（1:1 对齐截图 1 & 4「旁聊 / 你发起的旁聊会显示在这里。」）
                   const Padding(

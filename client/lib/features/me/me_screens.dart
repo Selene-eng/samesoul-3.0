@@ -5,37 +5,13 @@ import '../../shared/widgets/samesoul_widgets.dart';
 import '../chat/agent_trace_and_gateway_screen.dart';
 import '../chat/doubao_for_you_feed.dart';
 import '../chat/doubao_rich_outputs.dart';
+import 'agent_control_and_share_screens.dart';
 import 'family_and_mall_screens.dart';
 import 'muse_settings_screens.dart';
 
 /// Tab 4：小同主页与配置中枢（完整对齐《设备》《连接应用：本机·7/云端·68/其他设备·24》《亲密度》《连接聊天工具》《技能与专家》《完整设置》）
 class MeTab extends StatelessWidget {
   const MeTab({super.key});
-
-  void _editAgentName(BuildContext context, SamesoulAppState state) {
-    final ctrl = TextEditingController(text: state.agentName);
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('修改个人 Agent 称呼', style: SamesoulText.cardTitle),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(hintText: '输入新名字', border: OutlineInputBorder()),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          FilledButton(
-            onPressed: () {
-              state.setAgentName(ctrl.text);
-              Navigator.pop(ctx);
-              showSamesoulToast(context, '已改名为「${state.agentName}」');
-            },
-            child: const Text('保存'),
-          ),
-        ],
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -48,93 +24,150 @@ class MeTab extends StatelessWidget {
       _ => '平衡（自动选用合适模型）',
     };
 
-    return SafeArea(
-      bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
-        children: [
-          Row(
-            children: [
-              const SamesoulMascotAvatar(size: 32),
-              const SizedBox(width: 10),
-              Text(state.agentName, style: SamesoulText.heroTitle),
-              const SizedBox(width: 6),
-              GestureDetector(
-                onTap: () => _editAgentName(context, state),
-                child: const Icon(Icons.edit_outlined, size: 18, color: SamesoulColors.secondaryInk),
-              ),
-              const Spacer(),
-              SamesoulButton(
-                label: '注册引导',
-                onTap: () => state.setShowOnboarding(true),
-              ),
-              const SizedBox(width: 6),
-              GestureDetector(
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const FullSettingsScreen()),
-                ),
-                child: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: const BoxDecoration(
-                    color: SamesoulColors.solidSurface,
-                    shape: BoxShape.circle,
-                    boxShadow: SamesoulShadow.card,
-                  ),
-                  child: const Icon(Icons.settings_outlined, size: 20, color: SamesoulColors.ink),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // 1. 明信片邮戳感 Pro 会员卡
-          _PostcardMembershipCard(
-            state: state,
-            onManageTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const FullSettingsScreen()),
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // 2. 亲密度成长卡片
-          SamesoulCard(
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const IntimacyScreen()),
-            ),
-            child: Row(
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFC3D5EC), Color(0xFFDCE7F5), Color(0xFFF2E2CE)],
+          stops: [0.0, 0.50, 1.0],
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 28),
+          children: [
+            // ==================== 1. 沉浸式全出血猫咪头图 + 发光星座亲密度胶囊（1:1 复刻截图 104136） ====================
+            Stack(
               children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: SamesoulColors.brandBlueBg,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.hub_rounded, color: SamesoulColors.brandBlue, size: 22),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Text('亲密度 · 默契', style: SamesoulText.rowTitle),
-                          const SizedBox(width: 6),
-                          SamesoulBadge.blue('${state.intimacyScore} 积分'),
-                        ],
+                CompanionHeroHeader(state: state),
+                Positioned(
+                  top: 8,
+                  left: 16,
+                  child: GestureDetector(
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const FullSettingsScreen()),
+                    ),
+                    child: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.78),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white),
                       ),
-                      const SizedBox(height: 3),
-                      const Text('记忆更新、创建定时任务或连接新设备可升至「相伴 (1,500分)」', style: SamesoulText.rowSubtitle),
+                      child: const Icon(Icons.settings_outlined, size: 19, color: Color(0xFF111111)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 22),
+
+            // ==================== 2. 横向微倾手账式 AI 第一人称观察日记卡片流（1:1 复刻截图 104136） ====================
+            SizedBox(
+              height: 272,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                itemCount: state.companionDiaries.length,
+                itemBuilder: (context, idx) {
+                  final d = state.companionDiaries[idx];
+                  final tilt = idx.isEven ? -0.022 : 0.020;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 14),
+                    child: Transform.rotate(
+                      angle: tilt,
+                      child: GestureDetector(
+                        onTap: () => CompanionDiaryListScreen.showDiaryDetailModal(
+                          context,
+                          weekday: d.weekday,
+                          dayNum: d.dayNum,
+                          title: d.title,
+                          content: d.content,
+                        ),
+                        child: Container(
+                          width: 256,
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF6F8FB).withValues(alpha: 0.94),
+                            borderRadius: BorderRadius.circular(26),
+                            border: Border.all(color: Colors.white, width: 1.2),
+                            boxShadow: const [
+                              BoxShadow(color: Color(0x100F172A), blurRadius: 16, offset: Offset(0, 6)),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              DiaryCalendarFlipBadge(weekday: d.weekday, dayNum: d.dayNum),
+                              const SizedBox(height: 14),
+                              Text(
+                                d.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF111111),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Expanded(
+                                child: Text(
+                                  d.content.replaceAll('\n\n', ''),
+                                  maxLines: 6,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.8,
+                                    height: 1.48,
+                                    color: Color(0xFF5E6673),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // ==================== 3. 居中「查看所有日记 ›」入口（推入截图 104135 日记列表页） ====================
+            Center(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const CompanionDiaryListScreen()),
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '查看所有日记',
+                        style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: Color(0xFF1F2329)),
+                      ),
+                      SizedBox(width: 2),
+                      Icon(Icons.chevron_right_rounded, size: 19, color: Color(0xFF8E939D)),
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, color: SamesoulColors.mutedInk),
-              ],
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
+            const SizedBox(height: 22),
+
+            // ==================== 4. 下滑展开的家庭空间 / 硬件商城 / 能力中枢 ====================
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
 
           // 2.5 对齐 WorkBuddy 左下角「Buddy加油站」：小同加油站 · 每日可领 100 积分
           Container(
@@ -462,7 +495,11 @@ class MeTab extends StatelessWidget {
               ),
             ],
           ),
-        ],
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
