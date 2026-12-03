@@ -236,6 +236,13 @@ class MediaPresetCanvas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (item.memoryBytes != null && item.memoryBytes!.isNotEmpty) {
+      return Image.memory(
+        item.memoryBytes!,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _buildLocalArtwork(),
+      );
+    }
     if (item.networkUrl != null && item.networkUrl!.isNotEmpty) {
       return Image.network(
         item.networkUrl!,

@@ -1,6 +1,8 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../agent/agent_runtime.dart';
 import '../theme/samesoul_theme.dart';
+import '../utils/picked_attachment.dart';
 
 class ChatQuoteAttachment {
   const ChatQuoteAttachment({
@@ -51,6 +53,7 @@ class GeneratedMediaItem {
     required this.createdTime,
     this.durationSeconds = 6,
     this.networkUrl,
+    this.memoryBytes,
   });
 
   final String id;
@@ -61,6 +64,25 @@ class GeneratedMediaItem {
   final String createdTime;
   final int durationSeconds;
   final String? networkUrl;
+  final Uint8List? memoryBytes;
+}
+
+class ChatFileCardAttachment {
+  const ChatFileCardAttachment({
+    required this.fileName,
+    required this.sizeLabel,
+    required this.extension,
+    this.contentPreview,
+    this.linkedMedia,
+    this.linkedDocId,
+  });
+
+  final String fileName;
+  final String sizeLabel;
+  final String extension;
+  final String? contentPreview;
+  final GeneratedMediaItem? linkedMedia;
+  final String? linkedDocId;
 }
 
 class ChatMessage {
@@ -80,6 +102,7 @@ class ChatMessage {
     this.quotedEmoji,
     this.reactionEmoji,
     this.standaloneMedia,
+    this.fileAttachment,
   });
   final bool isUser;
   String text;
@@ -96,6 +119,7 @@ class ChatMessage {
   final String? quotedEmoji;
   String? reactionEmoji; // 1:1 复刻生图/生视频截图：用户气泡右下角悬浮「👍」贴纸反馈
   GeneratedMediaItem? standaloneMedia; // 独立圆角图片或带 ▶ 播放标的视频卡片气泡
+  ChatFileCardAttachment? fileAttachment;
 }
 
 class ApprovalItem {
@@ -4030,6 +4054,85 @@ class SamesoulAppState extends ChangeNotifier {
 
   void setLibraryContentTab(int tab) {
     libraryContentTab = tab.clamp(0, 1);
+    notifyListeners();
+  }
+
+  Future<void> sendPickedAttachmentTurn(
+    PickedChatAttachment picked, {
+    required String intentKind,
+  }) async {
+    final now = DateTime.now();
+    final timeStr = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+
+    String agentInstruction;
+    if (picked.isImage) {
+      final mediaItem = GeneratedMediaItem(
+        id: 'med_up_${now.millisecondsSinceEpoch}',
+        isVideo: false,
+        title: intentKind == 'diet_log' ? '饮食打卡 · ${picked.name}' : picked.name,
+        prompt: '用户对话上传图片（${picked.formattedSize}）',
+        artPreset: 'cute_trio',
+        createdTime: '$timeStr · 对话上传',
+        networkUrl: picked.dataUrl,
+        memoryBytes: picked.bytes,
+      );
+      generatedMediaItems.insert(0, mediaItem);
+      chatMessages.add(
+        ChatMessage(
+          isUser: true,
+          text: '',
+          timeSeparator: timeStr,
+          standaloneMedia: mediaItem,
+        ),
+      );
+      agentInstruction = switch (intentKind) {
+        'diet_log' => '【记录饮食照片：${picked.name}】请帮我估算这顿餐食的热量与营养均衡度',
+        'health_report' => '【分析健康报告图片：${picked.name}】请帮我解读这份健康报告的核心指标与调理建议',
+        _ => '【上传图片：${picked.name}（${picked.formattedSize}）】请识别画面重点',
+      };
+    } else {
+      final docBody = (picked.textContent != null && picked.textContent!.trim().isNotEmpty)
+          ? picked.textContent!.trim()
+          : '文件名：${picked.name}\n大小：${picked.formattedSize}\n类型：${picked.extension}';
+      addUploadedDoc(picked.name, docBody);
+      final savedDocId = docs.first.id;
+      chatMessages.add(
+        ChatMessage(
+          isUser: true,
+          text: '',
+          timeSeparator: timeStr,
+          fileAttachment: ChatFileCardAttachment(
+            fileName: picked.name,
+            sizeLabel: picked.formattedSize,
+            extension: picked.extension,
+            contentPreview: docBody,
+            linkedDocId: savedDocId,
+          ),
+        ),
+      );
+      agentInstruction = intentKind == 'health_report'
+          ? '【分析健康报告文件：${picked.name}（${picked.formattedSize}）】请帮我逐项分析健康报告核心指标与复查建议'
+          : '【上传文件：${picked.name}（${picked.formattedSize}）】请读取这份文件并提炼核心结论';
+    }
+
+    final placeholder = ChatMessage(isUser: false, text: '正在解析附件...', isPendingThinking: true);
+    chatMessages.add(placeholder);
+    notifyListeners();
+
+    final result = await SamesoulAgentRuntime.executeTurn(
+      state: this,
+      userText: agentInstruction,
+      isSideChat: false,
+    );
+    placeholder
+      ..text = result.replyText
+      ..tag = null
+      ..richWidgetType = result.richWidgetType
+      ..actionLabel = result.actionLabel
+      ..actionRoute = result.actionRoute
+      ..agentTrace = result.trace
+      ..isPendingThinking = false;
+    intimacyScore += 4;
     notifyListeners();
   }
 

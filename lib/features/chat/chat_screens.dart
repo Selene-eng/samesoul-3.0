@@ -6,6 +6,7 @@ import '../../shared/widgets/samesoul_widgets.dart';
 import '../me/me_screens.dart';
 import '../memory/muse_resource_library_screen.dart';
 import '../work/work_screens.dart';
+import 'add_to_chat_sheet.dart';
 import 'briefing_edit_screen.dart';
 import 'doubao_for_you_feed.dart';
 import 'doubao_rich_outputs.dart';
@@ -780,11 +781,15 @@ class ChatBubbleItem extends StatelessWidget {
             ),
           ),
 
-        // 1:1 复刻截图 1 & 3：独立圆角图片 / 可播放视频气泡（无外层灰底包裹）
         if (msg.standaloneMedia != null)
           Align(
-            alignment: Alignment.centerLeft,
+            alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
             child: GeneratedMediaChatCard(item: msg.standaloneMedia!),
+          )
+        else if (msg.fileAttachment != null && msg.text.isEmpty)
+          Align(
+            alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+            child: ChatFileAttachmentBubble(attachment: msg.fileAttachment!, isUser: isUser),
           )
         else
           Stack(
