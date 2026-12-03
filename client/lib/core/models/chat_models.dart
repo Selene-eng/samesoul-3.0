@@ -101,6 +101,7 @@ class ChatMessage {
     this.reactionEmoji,
     this.standaloneMedia,
     this.fileAttachment,
+    this.sourceBadges = const [],
   });
 
   final bool isUser;
@@ -119,6 +120,7 @@ class ChatMessage {
   String? reactionEmoji;
   GeneratedMediaItem? standaloneMedia;
   ChatFileCardAttachment? fileAttachment;
+  List<String> sourceBadges;
 }
 
 class MuseFeedChartBar {

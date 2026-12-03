@@ -57,6 +57,8 @@ class ChatTurnResponse(BaseModel):
     action_label: str | None = None
     action_route: str | None = None
     generated_media: GeneratedMediaSchema | None = None
+    lead_bubble_text: str | None = None
+    source_badges: list[str] = Field(default_factory=list)
     follow_up_bubble_text: str | None = None
     user_reaction_emoji: str | None = None
     updated_preferred_title: str | None = None

@@ -150,6 +150,11 @@ class SamesoulApiClient {
       assembledPayloadPreview: (traceMap['assembled_payload_preview'] ?? '{}').toString(),
     );
 
+    final rawBadges = (data['source_badges'] as List<dynamic>? ?? const [])
+        .map((e) => e.toString())
+        .where((s) => s.isNotEmpty)
+        .toList();
+
     return AgentTurnResult(
       replyText: (data['reply_text'] ?? '').toString(),
       tag: (data['tag'] ?? 'FastAPI + LangGraph').toString(),
@@ -158,12 +163,14 @@ class SamesoulApiClient {
       actionLabel: data['action_label']?.toString(),
       actionRoute: data['action_route']?.toString(),
       generatedMedia: genMedia,
+      leadBubbleText: data['lead_bubble_text']?.toString(),
+      sourceBadges: rawBadges,
       followUpBubbleText: data['follow_up_bubble_text']?.toString(),
       userReactionEmoji: data['user_reaction_emoji']?.toString(),
     );
   }
 
-  /// SSE 逐字流式调用 `POST /v1/chat/stream`，实时回调阶段状态与每个 token 片段
+  /// SSE 逐字流式调用 `POST /v1/chat/stream`，实时回调前置动作气泡、阶段状态与每个 token 片段
   static Future<AgentTurnResult> streamRemoteTurn({
     required SamesoulAppState state,
     required String userText,
@@ -171,6 +178,7 @@ class SamesoulApiClient {
     String? quotedTitle,
     String? quotedEmoji,
     String? quotedContext,
+    void Function(String leadText)? onLeadBubble,
     void Function(String stageLabel)? onStage,
     void Function(String delta)? onTokenDelta,
   }) async {
@@ -189,7 +197,11 @@ class SamesoulApiClient {
       headers: const {'Content-Type': 'application/json', 'Accept': 'text/event-stream'},
       body: jsonEncode(payload),
     )) {
-      if (frame.event == 'stage') {
+      if (frame.event == 'lead_bubble') {
+        final obj = jsonDecode(frame.data) as Map<String, dynamic>;
+        final lead = (obj['text'] ?? '').toString();
+        if (lead.isNotEmpty) onLeadBubble?.call(lead);
+      } else if (frame.event == 'stage') {
         final obj = jsonDecode(frame.data) as Map<String, dynamic>;
         onStage?.call((obj['label'] ?? '').toString());
       } else if (frame.event == 'tool') {

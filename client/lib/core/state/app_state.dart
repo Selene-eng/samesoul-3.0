@@ -3492,12 +3492,12 @@ class SamesoulAppState extends ChangeNotifier {
       );
     }
 
-    final placeholder = ChatMessage(
+    ChatMessage activePlaceholder = ChatMessage(
       isUser: false,
-      text: '思考中...',
+      text: '',
       isPendingThinking: true,
     );
-    chatMessages.add(placeholder);
+    chatMessages.add(activePlaceholder);
     isStreamingTurn = true;
     notifyListeners();
 
@@ -3506,13 +3506,30 @@ class SamesoulAppState extends ChangeNotifier {
         : '【引用卡片：${attachedQuote.emoji ?? ""} ${attachedQuote.displayTitle}｜原文摘要：${attachedQuote.fullContext}】\n$trimmed';
 
     String streamedBuffer = '';
+    bool emittedLeadBubble = false;
     final result = await SamesoulAgentRuntime.executeTurn(
       state: this,
       userText: effectiveInstruction,
       isSideChat: false,
+      onLeadBubble: (leadText) {
+        if (emittedLeadBubble || leadText.trim().isEmpty) return;
+        emittedLeadBubble = true;
+        activePlaceholder
+          ..text = leadText.trim()
+          ..isPendingThinking = false;
+        final nextBubble = ChatMessage(
+          isUser: false,
+          text: '',
+          isPendingThinking: true,
+        );
+        chatMessages.add(nextBubble);
+        activePlaceholder = nextBubble;
+        streamedBuffer = '';
+        notifyListeners();
+      },
       onTokenDelta: (delta) {
         streamedBuffer += delta;
-        placeholder
+        activePlaceholder
           ..text = streamedBuffer
           ..isPendingThinking = false;
         notifyListeners();
@@ -3524,9 +3541,18 @@ class SamesoulAppState extends ChangeNotifier {
       userMsg.reactionEmoji = result.userReactionEmoji;
     }
 
+    if (!emittedLeadBubble && result.leadBubbleText != null && result.leadBubbleText!.trim().isNotEmpty) {
+      activePlaceholder
+        ..text = result.leadBubbleText!.trim()
+        ..isPendingThinking = false;
+      final nextBubble = ChatMessage(isUser: false, text: '');
+      chatMessages.add(nextBubble);
+      activePlaceholder = nextBubble;
+    }
+
     if (result.generatedMedia != null) {
       // 1:1 复刻截图 1 & 3 三段式流式体验：① 前置短句气泡 + ② 独立圆角图片/可播放视频卡 + ③ 跟进询问气泡
-      placeholder
+      activePlaceholder
         ..text = result.replyText
         ..tag = null
         ..agentTrace = result.trace
@@ -3569,12 +3595,13 @@ class SamesoulAppState extends ChangeNotifier {
         );
       }
     } else {
-      placeholder
+      activePlaceholder
         ..text = result.replyText
         ..tag = null
         ..richWidgetType = result.richWidgetType
         ..actionLabel = result.actionLabel
         ..actionRoute = result.actionRoute
+        ..sourceBadges = result.sourceBadges
         ..agentTrace = result.trace
         ..isPendingThinking = false;
     }

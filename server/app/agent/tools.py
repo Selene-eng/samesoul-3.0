@@ -461,6 +461,19 @@ def execute_tool_with_scope_lock(
             "task_result_summary": "深度调研文档已归档至资料库",
         }
 
+    if tool_name == "query_live_weather":
+        city = str(args.get("city", "上海"))
+        summary = str(args.get("summary", "已获取实时气象实况与逐时预报"))
+        return {
+            "log": ToolCallLogSchema(
+                tool_name=tool_name,
+                arguments_json=args_json,
+                result_summary=f"已检索 {city} 实时气象：{summary[:48]}",
+                scope_lock="🔒 实时气象检索",
+            ),
+            "task_result_summary": f"已完成 {city} 实时天气查询",
+        }
+
     # 默认：写入双向承诺账本
     pr = PromiseRecord(
         id=f"pr_{ts}",

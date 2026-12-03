@@ -762,6 +762,11 @@ class ChatBubbleItem extends StatelessWidget {
             alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
             child: ChatFileAttachmentBubble(attachment: msg.fileAttachment!, isUser: isUser),
           )
+        else if (!isUser && msg.isPendingThinking && msg.text.isEmpty)
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: _TypingDotsBubble(),
+          )
         else
           Stack(
             clipBehavior: Clip.none,
@@ -852,21 +857,49 @@ class ChatBubbleItem extends StatelessWidget {
                     const SizedBox(height: 6),
                   ],
 
-                  Text(
-                    msg.isProactivePush
+                  _FormattedChatBodyText(
+                    rawText: msg.isProactivePush
                         ? msg.text.replaceFirst('小周', state.userPreferredTitle)
                         : msg.text,
-                    style: SamesoulText.body.copyWith(
+                    baseStyle: SamesoulText.body.copyWith(
                       fontSize: 15,
                       height: 1.52,
                       color: isLightTextOnUser
                           ? Colors.white
                           : (isUser ? theme.userBubbleTextColor : const Color(0xFF111827)),
                     ),
+                    isLightOnDark: isLightTextOnUser,
                   ),
 
                   if (msg.richWidgetType != null)
                     DoubaoRichMessageAttachment(type: msg.richWidgetType!),
+
+                  if (msg.sourceBadges.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final src in msg.sourceBadges)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFECEEF2),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              src,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                color: Color(0xFF6B7280),
+                                height: 1.2,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
 
                   // 主动推送闭环反馈按钮（纯中性浅灰底深灰字，无突兀蓝字）
                   if (msg.isProactivePush) ...[
@@ -1243,6 +1276,129 @@ class IdeasScreen extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// 1:1 复刻参考图左下角三圆点呼吸加载气泡（`• • •`）
+class _TypingDotsBubble extends StatefulWidget {
+  const _TypingDotsBubble();
+
+  @override
+  State<_TypingDotsBubble> createState() => _TypingDotsBubbleState();
+}
+
+class _TypingDotsBubbleState extends State<_TypingDotsBubble> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1050))..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+      decoration: BoxDecoration(
+        color: SamesoulColors.solidSurface.withValues(alpha: 0.95),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.9)),
+        boxShadow: SamesoulShadow.card,
+      ),
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (_, _) {
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: List.generate(3, (i) {
+              final phase = ((_ctrl.value - i * 0.2) % 1.0 + 1.0) % 1.0;
+              final active = phase < 0.5 ? (phase * 2) : ((1.0 - phase) * 2);
+              final opacity = 0.32 + 0.62 * active;
+              return Padding(
+                padding: EdgeInsets.only(right: i == 2 ? 0 : 5.5),
+                child: Opacity(
+                  opacity: opacity.clamp(0.25, 1.0),
+                  child: Container(
+                    width: 6.8,
+                    height: 6.8,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF9CA3AF),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              );
+            }),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// 轻量内联富文本渲染：自动将 `**加粗**` 与 `` `行内代码` `` 渲染为真实排版样式，彻底消除裸露星号
+class _FormattedChatBodyText extends StatelessWidget {
+  const _FormattedChatBodyText({
+    required this.rawText,
+    required this.baseStyle,
+    required this.isLightOnDark,
+  });
+
+  final String rawText;
+  final TextStyle baseStyle;
+  final bool isLightOnDark;
+
+  @override
+  Widget build(BuildContext context) {
+    // 清理围栏代码块标记，保留可读正文
+    final cleaned = rawText.replaceAll(RegExp(r'```[a-zA-Z]*\n?'), '').replaceAll('```', '');
+    final spans = <InlineSpan>[];
+    final tokenReg = RegExp(r'\*\*(.+?)\*\*|`([^`\n]+)`');
+    int cursor = 0;
+
+    for (final m in tokenReg.allMatches(cleaned)) {
+      if (m.start > cursor) {
+        spans.add(TextSpan(text: cleaned.substring(cursor, m.start)));
+      }
+      if (m.group(1) != null) {
+        spans.add(
+          TextSpan(
+            text: m.group(1),
+            style: baseStyle.copyWith(fontWeight: FontWeight.w700),
+          ),
+        );
+      } else if (m.group(2) != null) {
+        spans.add(
+          TextSpan(
+            text: m.group(2),
+            style: baseStyle.copyWith(
+              fontFamily: 'monospace',
+              fontWeight: FontWeight.w600,
+              backgroundColor: isLightOnDark
+                  ? Colors.white.withValues(alpha: 0.18)
+                  : const Color(0xFFF3F4F6),
+            ),
+          ),
+        );
+      }
+      cursor = m.end;
+    }
+    if (cursor < cleaned.length) {
+      spans.add(TextSpan(text: cleaned.substring(cursor)));
+    }
+    if (spans.isEmpty) {
+      return Text(cleaned, style: baseStyle);
+    }
+    return RichText(
+      text: TextSpan(style: baseStyle, children: spans),
     );
   }
 }
