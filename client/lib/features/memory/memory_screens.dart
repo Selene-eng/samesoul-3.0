@@ -5,6 +5,7 @@ import '../../shared/widgets/samesoul_widgets.dart';
 import '../chat/media_generation_widgets.dart';
 import '../me/family_and_mall_screens.dart';
 import '../me/me_screens.dart';
+import 'muse_resource_library_screen.dart';
 
 /// Tab 3：记忆（完整保留 Today 记忆模块 + 搬入低保真原型「我的档案 · 随身记录 · 日记报告 · 资料库」四子栏 + Samesoul 差异化声纹锁/时态溯源/先问再记）
 class MemoryTab extends StatelessWidget {
@@ -1292,168 +1293,158 @@ class _KnowledgeDocsSubView extends StatelessWidget {
   final SamesoulAppState state;
   final VoidCallback onUploadDoc;
 
-  void _openDocReader(BuildContext context, DocItem doc) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: SamesoulColors.solidSurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(SamesoulRadius.lg)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            doc.isAiGenerated ? const SamesoulBadge.blue('AI 产出文档') : const SamesoulBadge('用户上传 · 原 2.0 知识库'),
-            const SizedBox(height: 8),
-            Text(doc.title, style: SamesoulText.cardTitle),
-            const SizedBox(height: 4),
-            Text(doc.subtitle, style: SamesoulText.rowSubtitle),
-            if (doc.originChatHint != null) ...[
-              const SizedBox(height: 10),
-              GestureDetector(
-                onTap: () {
-                  Navigator.pop(ctx);
-                  state.setTab(0);
-                  showSamesoulToast(context, '已定位至产生该文档的原对话');
-                },
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: SamesoulColors.brandBlueBg,
-                    borderRadius: BorderRadius.circular(SamesoulRadius.sm),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.reply_rounded, size: 16, color: SamesoulColors.brandBlue),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          '${doc.originChatHint!} · 点击跳回原对话 ›',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: SamesoulColors.brand),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF6F8FC),
-                borderRadius: BorderRadius.circular(SamesoulRadius.md),
-              ),
-              child: Text(doc.content, style: SamesoulText.body.copyWith(height: 1.6)),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: SamesoulButton(
-                    label: '基于此文档向${state.agentName}提问',
-                    primary: true,
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      state.setTab(0);
-                      state.sendChatMessage('请结合《${doc.title}》帮我提炼 3 条下一步重点');
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                SamesoulButton(label: '关闭', onTap: () => Navigator.pop(ctx)),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
+  String _cleanTitle(String raw) => raw.replaceAll(RegExp(r'^[📄📎]\s*'), '').trim();
+
+  String _extractExt(DocItem doc) {
+    final cleanSub = doc.subtitle.trim();
+    if (cleanSub.length <= 5 && RegExp(r'^[A-Za-z0-9]+$').hasMatch(cleanSub)) {
+      return cleanSub.toUpperCase();
+    }
+    if (doc.title.contains('.')) {
+      return doc.title.split('.').last.toUpperCase();
+    }
+    return 'MD';
   }
 
   @override
   Widget build(BuildContext context) {
-    final q = state.docSearchQuery.trim().toLowerCase();
-    final filtered = state.docs.where((d) {
-      if (q.isEmpty) return true;
-      return d.title.toLowerCase().contains(q) || d.content.toLowerCase().contains(q) || d.subtitle.toLowerCase().contains(q);
-    }).toList();
+    final isMediaTab = state.libraryContentTab == 1;
+    final docs = List<DocItem>.from(state.docs);
     if (state.librarySortMode == 'name') {
-      filtered.sort((a, b) => a.title.compareTo(b.title));
-    } else if (state.librarySortMode == 'modified') {
-      filtered.sort((a, b) => b.subtitle.compareTo(a.subtitle));
+      docs.sort((a, b) => _cleanTitle(a.title).compareTo(_cleanTitle(b.title)));
     }
-    final aiDocs = filtered.where((d) => d.isAiGenerated).toList();
-    final myDocs = filtered.where((d) => !d.isAiGenerated).toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 4, 18, 26),
       children: [
-        // 1:1 复刻截图 2：顶部白底大圆角胶囊分段切换「文件 | 影音内容」
-        Container(
-          height: 48,
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: const Color(0xFFECEFF3), width: 1.2),
-            boxShadow: const [
-              BoxShadow(color: Color(0x06000000), blurRadius: 8, offset: Offset(0, 2)),
-            ],
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: GestureDetector(
-                  onTap: () => state.setLibraryContentTab(0),
-                  child: Container(
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: state.libraryContentTab == 0 ? const Color(0xFFF2F3F5) : Colors.transparent,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      '文件',
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: state.libraryContentTab == 0 ? FontWeight.w700 : FontWeight.w500,
-                        color: const Color(0xFF111111),
+        // 顶部胶囊切换栏「文件 | 影音内容」+ 右侧 `•••` 系统文件按钮（1:1 对齐截图 2 & 3）
+        Row(
+          children: [
+            Expanded(
+              child: Container(
+                height: 48,
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: const Color(0xFFECEFF3), width: 1.2),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => state.setLibraryContentTab(0),
+                        child: Container(
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: !isMediaTab ? const Color(0xFFF2F3F5) : Colors.transparent,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '文件',
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: !isMediaTab ? FontWeight.w700 : FontWeight.w500,
+                              color: const Color(0xFF111111),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: GestureDetector(
-                  onTap: () => state.setLibraryContentTab(1),
-                  child: Container(
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: state.libraryContentTab == 1 ? const Color(0xFFF2F3F5) : Colors.transparent,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      '影音内容',
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: state.libraryContentTab == 1 ? FontWeight.w700 : FontWeight.w500,
-                        color: const Color(0xFF111111),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => state.setLibraryContentTab(1),
+                        child: Container(
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: isMediaTab ? const Color(0xFFF2F3F5) : Colors.transparent,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '影音内容',
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: isMediaTab ? FontWeight.w700 : FontWeight.w500,
+                              color: const Color(0xFF111111),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+            const SizedBox(width: 10),
+            PopupMenuButton<String>(
+              offset: const Offset(0, 44),
+              color: Colors.white,
+              surfaceTintColor: Colors.white,
+              elevation: 8,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+              onSelected: (v) {
+                if (v == 'system_files') {
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MuseSystemFilesScreen()));
+                } else if (v == 'upload') {
+                  onUploadDoc();
+                } else if (v == 'open_full') {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => MuseResourceLibraryScreen(initialTab: state.libraryContentTab)),
+                  );
+                }
+              },
+              itemBuilder: (_) => isMediaTab
+                  ? const [
+                      PopupMenuItem(
+                        value: 'system_files',
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.folder_outlined, size: 20, color: Color(0xFF111111)),
+                            SizedBox(width: 10),
+                            Text('系统文件'),
+                          ],
+                        ),
+                      ),
+                    ]
+                  : const [
+                      PopupMenuItem(
+                        value: 'upload',
+                        child: Row(
+                          children: [
+                            Icon(Icons.note_add_outlined, size: 19, color: Color(0xFF111111)),
+                            SizedBox(width: 10),
+                            Text('新建 / 导入文件'),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'system_files',
+                        child: Row(
+                          children: [
+                            Icon(Icons.folder_outlined, size: 19, color: Color(0xFF111111)),
+                            SizedBox(width: 10),
+                            Text('系统文件'),
+                          ],
+                        ),
+                      ),
+                    ],
+              child: Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: const Color(0xFFE5E7EB)),
+                ),
+                child: const Icon(Icons.more_horiz_rounded, size: 20, color: Color(0xFF111111)),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 14),
 
-        if (state.libraryContentTab == 1) ...[
-          // ==================== 1:1 复刻截图 2：「影音内容」三列紧凑圆角相册宫格 ====================
+        if (isMediaTab)
           ClipRRect(
             borderRadius: BorderRadius.circular(20),
             child: GridView.builder(
@@ -1468,317 +1459,111 @@ class _KnowledgeDocsSubView extends StatelessWidget {
               ),
               itemBuilder: (context, idx) {
                 final item = state.generatedMediaItems[idx];
-                final isLastIncompleteRight = idx == state.generatedMediaItems.length - 1 &&
-                    state.generatedMediaItems.length % 3 != 0;
-                final isFirstOfLastRow = idx >= (state.generatedMediaItems.length - (state.generatedMediaItems.length % 3 == 0 ? 3 : state.generatedMediaItems.length % 3)) &&
-                    idx % 3 == 0;
+                final rem = state.generatedMediaItems.length % 3;
+                final isBottomLeft = idx == state.generatedMediaItems.length - (rem == 0 ? 3 : rem);
+                final isBottomRightIncomplete = rem != 0 && idx == state.generatedMediaItems.length - 1;
                 return ClipRRect(
                   borderRadius: BorderRadius.only(
-                    bottomLeft: isFirstOfLastRow ? const Radius.circular(20) : Radius.zero,
-                    bottomRight: isLastIncompleteRight ? const Radius.circular(20) : Radius.zero,
+                    bottomLeft: isBottomLeft ? const Radius.circular(20) : Radius.zero,
+                    bottomRight: isBottomRightIncomplete ? const Radius.circular(20) : Radius.zero,
                   ),
                   child: MediaGallerySquareTile(item: item),
                 );
               },
             ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: SamesoulButton(
-                  label: '🎨 去对话生成新图片',
-                  primary: true,
-                  onTap: () {
-                    state.setTab(0);
-                    state.sendChatMessage('生成个图片');
-                  },
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: SamesoulButton(
-                  label: '🎬 去对话生成短视频',
-                  onTap: () {
-                    state.setTab(0);
-                    state.sendChatMessage('生成个视频');
-                  },
-                ),
-              ),
-            ],
-          ),
-        ] else ...[
-        Row(
-          children: [
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: SamesoulColors.solidSurface,
-                  borderRadius: BorderRadius.circular(SamesoulRadius.pill),
-                  border: Border.all(color: SamesoulColors.line),
-                ),
-                child: TextField(
-                  onChanged: state.setDocSearch,
-                  decoration: const InputDecoration(
-                    icon: Icon(Icons.search_rounded, size: 18, color: SamesoulColors.mutedInk),
-                    hintText: '搜索上传文档、纪要、调研报告...',
-                    hintStyle: TextStyle(fontSize: 12.5, color: SamesoulColors.mutedInk),
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: EdgeInsets.symmetric(vertical: 10),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            SamesoulButton(
-              label: '+ 上传',
-              primary: true,
-              onTap: onUploadDoc,
-            ),
-            const SizedBox(width: 6),
-            // 1:1 复刻 Muse 截图 #11：资源库右上角 `•••` 视图切换、排序与系统文件菜单
-            PopupMenuButton<String>(
-              tooltip: '资源库视图与排序',
-              offset: const Offset(0, 42),
+          )
+        else
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
               color: Colors.white,
-              surfaceTintColor: Colors.white,
-              elevation: 10,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              onSelected: (v) {
-                switch (v) {
-                  case 'grid':
-                    state.setLibraryViewConfig(gridMode: true);
-                  case 'list':
-                    state.setLibraryViewConfig(gridMode: false);
-                  case 'modified':
-                    state.setLibraryViewConfig(sortMode: 'modified');
-                  case 'opened':
-                    state.setLibraryViewConfig(sortMode: 'opened');
-                  case 'name':
-                    state.setLibraryViewConfig(sortMode: 'name');
-                  case 'sys_files':
-                    state.setLibraryViewConfig(toggleSystemFiles: !state.showSystemMemoryFiles);
-                }
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'grid',
-                  child: Row(
-                    children: [
-                      const Icon(Icons.grid_view_rounded, size: 19),
-                      const SizedBox(width: 10),
-                      const Expanded(child: Text('以网格显示')),
-                      if (state.libraryGridMode) const Icon(Icons.check_rounded, size: 18),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'list',
-                  child: Row(
-                    children: [
-                      const Icon(Icons.format_list_bulleted_rounded, size: 19),
-                      const SizedBox(width: 10),
-                      const Expanded(child: Text('显示为列表')),
-                      if (!state.libraryGridMode) const Icon(Icons.check_rounded, size: 18),
-                    ],
-                  ),
-                ),
-                const PopupMenuDivider(),
-                PopupMenuItem(
-                  value: 'modified',
-                  child: Row(
-                    children: [
-                      const Icon(Icons.edit_outlined, size: 19),
-                      const SizedBox(width: 10),
-                      const Expanded(child: Text('按最近修改排序')),
-                      if (state.librarySortMode == 'modified') const Icon(Icons.check_rounded, size: 18),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'opened',
-                  child: Row(
-                    children: [
-                      const Icon(Icons.schedule_rounded, size: 19),
-                      const SizedBox(width: 10),
-                      const Expanded(child: Text('按上次打开时间排序')),
-                      if (state.librarySortMode == 'opened') const Icon(Icons.check_rounded, size: 18),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'name',
-                  child: Row(
-                    children: [
-                      const Icon(Icons.sort_by_alpha_rounded, size: 19),
-                      const SizedBox(width: 10),
-                      const Expanded(child: Text('按名称排序')),
-                      if (state.librarySortMode == 'name') const Icon(Icons.check_rounded, size: 18),
-                    ],
-                  ),
-                ),
-                const PopupMenuDivider(),
-                PopupMenuItem(
-                  value: 'sys_files',
-                  child: Row(
-                    children: [
-                      const Icon(Icons.folder_outlined, size: 19),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text(state.showSystemMemoryFiles ? '隐藏系统文件' : '系统文件')),
-                      if (state.showSystemMemoryFiles) const Icon(Icons.check_rounded, size: 18),
-                    ],
-                  ),
-                ),
-              ],
-              child: Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: SamesoulColors.solidSurface,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: SamesoulColors.line),
-                ),
-                child: const Icon(Icons.more_horiz_rounded, size: 20, color: SamesoulColors.ink),
-              ),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0xFFECEFF3)),
             ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        if (state.showSystemMemoryFiles) ...[
-          const SamesoulSectionLabel('系统底层记忆文件（System Files）'),
-          SamesoulGroupedList(
-            children: [
-              SamesoulRow(
-                leading: _MdFileBadge(),
-                title: 'MEMORY.md',
-                subtitle: 'MD · 核心常驻记忆索引（每日凌晨 03:00 自动归并）',
-                onTap: () => showSamesoulToast(context, '系统记忆文件：已挂载端侧加密保护'),
-              ),
-              SamesoulRow(
-                leading: _MdFileBadge(),
-                title: 'USER.md',
-                subtitle: 'MD · 用户基础坐标、语言时区与边界偏好',
-                onTap: () => showSamesoulToast(context, 'USER.md 与《我对你的了解》实时同源'),
-              ),
-              SamesoulRow(
-                leading: _MdFileBadge(),
-                title: 'RULES.md',
-                subtitle: 'MD · Sentinel 门禁策略与 Dreaming 自进化规则集',
-                onTap: () => showSamesoulToast(context, '共 ${state.rules.length} 条生效与观察规则'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-        ],
-        const SamesoulSectionLabel('AI 为你产出的（点击可跳回原对话）'),
-        if (aiDocs.isEmpty)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 12),
-            child: Text('暂无匹配 AI 产出文档', style: SamesoulText.rowSubtitle),
-          )
-        else if (state.libraryGridMode)
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              for (final d in aiDocs)
-                SizedBox(
-                  width: 170,
-                  child: SamesoulCard(
-                    onTap: () => _openDocReader(context, d),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const _MdFileBadge(),
-                        const SizedBox(height: 8),
-                        Text(d.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: SamesoulText.rowTitle),
-                        const SizedBox(height: 4),
-                        Text(d.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: SamesoulText.rowSubtitle),
-                      ],
-                    ),
+            child: Column(
+              children: [
+                for (int i = 0; i < docs.length; i++) ...[
+                  if (i > 0) const Divider(height: 1, color: Color(0xFFF3F4F6)),
+                  Builder(
+                    builder: (context) {
+                      final d = docs[i];
+                      final title = _cleanTitle(d.title);
+                      final ext = _extractExt(d);
+                      return InkWell(
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => MuseDocumentReaderScreen(
+                              title: title,
+                              ext: ext,
+                              initialContent: d.content,
+                              originHint: d.originChatHint,
+                              onSave: (updated) => state.updateDocContent(d.id, updated),
+                              onAskInChat: () {
+                                state.setTab(0);
+                                state.sendChatMessage('请结合《$title》帮我提炼 3 条下一步重点');
+                              },
+                            ),
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          child: Row(
+                            children: [
+                              MuseFoldedFileIcon(ext: ext),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 15.5, color: Color(0xFF111111)),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(ext, style: const TextStyle(fontSize: 13, color: Color(0xFF9CA3AF))),
+                                  ],
+                                ),
+                              ),
+                              PopupMenuButton<String>(
+                                icon: const Icon(Icons.more_vert_rounded, size: 20, color: Color(0xFF9CA3AF)),
+                                color: Colors.white,
+                                surfaceTintColor: Colors.white,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                onSelected: (act) {
+                                  if (act == 'ask') {
+                                    state.setTab(0);
+                                    state.prepareQuoteChatDraft(
+                                      emoji: '📄',
+                                      displayTitle: title,
+                                      fullContext: d.content,
+                                      draftPrompt: '帮我提炼这份文件的重点',
+                                    );
+                                  } else if (act == 'delete') {
+                                    state.deleteDoc(d.id);
+                                    showSamesoulToast(context, '已删除《$title》');
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  PopupMenuItem(value: 'ask', child: Text('发到主聊天让${state.agentName}分析')),
+                                  const PopupMenuItem(
+                                    value: 'delete',
+                                    child: Text('删除', style: TextStyle(color: SamesoulColors.danger)),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                ),
-            ],
-          )
-        else
-          SamesoulGroupedList(
-            children: [
-              for (final d in aiDocs)
-                SamesoulRow(
-                  leading: const _MdFileBadge(),
-                  title: d.title,
-                  subtitle: d.subtitle,
-                  trailing: const SamesoulBadge.blue('AI 产出'),
-                  onTap: () => _openDocReader(context, d),
-                ),
-            ],
+                ],
+              ],
+            ),
           ),
-        const SizedBox(height: 16),
-        const SamesoulSectionLabel('我上传的资料（原 2.0 知识库平滑合并）'),
-        if (myDocs.isEmpty)
-          const Text('暂无匹配上传资料', style: SamesoulText.rowSubtitle)
-        else if (state.libraryGridMode)
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              for (final d in myDocs)
-                SizedBox(
-                  width: 170,
-                  child: SamesoulCard(
-                    onTap: () => _openDocReader(context, d),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const _MdFileBadge(),
-                        const SizedBox(height: 8),
-                        Text(d.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: SamesoulText.rowTitle),
-                        const SizedBox(height: 4),
-                        Text(d.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: SamesoulText.rowSubtitle),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          )
-        else
-          SamesoulGroupedList(
-            children: [
-              for (final d in myDocs)
-                SamesoulRow(
-                  leading: const _MdFileBadge(),
-                  title: d.title,
-                  subtitle: d.subtitle,
-                  trailing: const SamesoulBadge('上传'),
-                  onTap: () => _openDocReader(context, d),
-                ),
-            ],
-          ),
-        ],
       ],
-    );
-  }
-}
-
-class _MdFileBadge extends StatelessWidget {
-  const _MdFileBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 34,
-      height: 38,
-      decoration: BoxDecoration(
-        color: const Color(0xFFE5E7EB),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      alignment: Alignment.center,
-      child: const Text(
-        'MD',
-        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: Color(0xFF4B5563)),
-      ),
     );
   }
 }

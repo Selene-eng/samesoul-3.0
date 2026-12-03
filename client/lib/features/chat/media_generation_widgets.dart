@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../core/state/app_state.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
+import '../memory/muse_resource_library_screen.dart';
 
 /// 聊天流中的独立圆角图片 / 可播放视频气泡组件（1:1 复刻截图 1 水彩萌宠插画卡 & 截图 3 大女主带 ▶ 视频卡）
 class GeneratedMediaChatCard extends StatefulWidget {
@@ -1015,12 +1016,24 @@ class _LightboxDialogBodyState extends State<_LightboxDialogBody> with SingleTic
                       },
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   SamesoulButton(
-                    label: '去看影音库',
+                    label: '打开资源库',
+                    onTap: () {
+                      final nav = Navigator.of(context);
+                      nav.pop();
+                      nav.push(
+                        MaterialPageRoute(builder: (_) => const MuseResourceLibraryScreen(initialTab: 1)),
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  SamesoulButton(
+                    label: '删除',
                     onTap: () {
                       Navigator.pop(context);
-                      widget.state.openMediaGalleryTab();
+                      widget.state.deleteGeneratedMedia(item.id);
+                      showSamesoulToast(context, '已从影音内容中删除');
                     },
                   ),
                 ],

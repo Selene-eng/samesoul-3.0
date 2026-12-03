@@ -288,6 +288,12 @@ class SamesoulAppState extends ChangeNotifier {
   bool backendEnabled = true;
   bool backendConnected = false;
   bool sseStreamingEnabled = true;
+
+  // 左侧抽屉与工作区 5 大选项卡顺序（支持长按拖拽重新排序）
+  List<String> drawerTabOrder = ['chat', 'feed', 'ideas', 'goals', 'library'];
+
+  // 资源库「系统文件」底层核心 Markdown 文件（支持点击全文阅读与实时编辑保存）
+  late Map<String, String> systemMemoryFiles;
   bool isStreamingTurn = false;
   String? lastCheckpointId;
   String? checkpointerBackend;
@@ -1656,34 +1662,50 @@ class SamesoulAppState extends ChangeNotifier {
       ),
     ];
 
+    systemMemoryFiles = {
+      'MEMORY.md': '# MEMORY.md · 常驻核心记忆索引\n\n- 每日凌晨 03:00 自动归并对话关键事实与长期偏好\n- 当前专属称呼：$userPreferredTitle\n- 关键人档案：妈妈（12月2日生日，饮食清淡免辣）、王经理（周五下午过会需对比报价）',
+      'USER.md': '# USER.md · 用户画像与边界设定\n\n- 城市与职业：上海 · 高级 AI 产品经理\n- 表达偏好：结论先行、少客套话、直接执行出结果\n- 正在推进：求职面试准备、规律作息与餐后散步习惯',
+      'RULES.md': '# RULES.md · Sentinel 门禁与主动分寸规则\n\n1. 涉及对外发消息、拨打电话、下单付款一律先经 Sentinel 门禁确认\n2. 后台巡检正常时保持静默，仅在触发阈值变化时主动提醒\n3. 无痕旁聊内容默认隔离，不污染长期记忆库',
+      'SOUL.md': '# SOUL.md · 人格与陪伴基调\n\n- 我是你的个人 AI 伙伴「$agentName」，替你多想一步、主动把前 80% 繁琐事办妥\n- 保持真诚克制，记住你提过的小事，不展示生硬的工程术语标签',
+      'HEARTBEAT.md': '# HEARTBEAT.md · 定时守护任务清单\n\n- 07:07 每日精选 5 个英语核心词推送\n- 08:15 早间主动简报与日程冲突核查\n- 22:20 晚间轻量复盘与放下手机温和提醒',
+    };
+
     docs = [
       DocItem(
+        id: 'doc_0',
+        title: 'healthcheck-blindspot-fix-draft.md',
+        subtitle: 'MD',
+        isAiGenerated: true,
+        originChatHint: '产生自云电脑后台巡检与盲区修复草稿',
+        content: '# Healthcheck Blindspot Fix Draft\n\n1. **问题定位**：原轮询探活仅校验 HTTP 200，未覆盖流式连接假死与桥接队列积压场景。\n2. **修复策略**：新增端到端语义探针与 15 分钟错误计数滑动窗口，累计超阈值自动触发容器热自愈。\n3. **验证结论**：压测 200 轮零漏报，自愈耗时 < 1.8 秒且正常恢复不打扰用户。',
+      ),
+      DocItem(
         id: 'doc_1',
-        title: '📄 目标公司与岗位调研',
-        subtitle: '来自「求职」空间 · 昨天',
+        title: '目标公司与岗位调研.md',
+        subtitle: 'MD',
         isAiGenerated: true,
         originChatHint: '产生自对话：「帮我准备一下周三的产品经理面试」',
-        content: '1. 核心业务：面向多端与穿戴硬件的个人 AI 助手（Personal Agent）\n2. 岗位侧重：四栏清晰心智（对话/事务/记忆/我的）、长期记忆准确性与主动分寸感\n3. 面试高频追问：留存漏斗归因分析（你 11/18 提过担心此轮，建议提前准备案例）',
+        content: '1. 核心业务：面向多端与穿戴硬件的个人 AI 助手（Personal Agent）\n2. 岗位侧重：清晰交互心智、长期记忆准确性与主动分寸感\n3. 面试高频追问：留存漏斗归因分析（建议结合会员订阅重构案例作答）',
       ),
       DocItem(
         id: 'doc_2',
-        title: '📄 王经理报价沟通纪要',
-        subtitle: '来自随身记录 · 昨天',
+        title: '王经理报价沟通纪要.md',
+        subtitle: 'MD',
         isAiGenerated: true,
         originChatHint: '产生自随身记录：「昨天 14:00 和王经理聊报价」',
-        content: '· 关键时间点：对方周五下午过会，需周四前收到正式报价单\n· 竞争态势：已有 1 家竞品提交方案，王经理关注交付周期与私有化成本对比\n· 预拟草稿：已在「事务 → 待办与提醒」为你备好 80% 回复草稿',
+        content: '· 关键时间点：对方周五下午过会，需周四前收到正式报价单\n· 竞争态势：已有 1 家竞品提交方案，王经理关注交付周期与私有化成本对比\n· 预拟草稿：已在「今日 → Sentinel 门禁」为你备好 80% 回复草稿',
       ),
       DocItem(
         id: 'doc_3',
-        title: '📎 个人简历_v3.pdf',
-        subtitle: '1.2 MB · 支持文档问答（原 2.0 知识库合并）',
+        title: '个人简历_v3.pdf',
+        subtitle: 'PDF',
         isAiGenerated: false,
         content: '小周 · 高级产品经理（5 年经验）\n核心经历：主导多模态个人 AI 应用从 0 到 1、会员订阅与亲密度留存体系重构、穿戴硬件声纹交互落地。',
       ),
       DocItem(
         id: 'doc_4',
-        title: '📎 产品方法论读书笔记.md',
-        subtitle: '2.0 迁移文档',
+        title: '产品方法论读书笔记.md',
+        subtitle: 'MD',
         isAiGenerated: false,
         content: '好产品的核心不是堆砌入口，而是减少用户的决策负担：先问再记、对外动作有门禁可接管、规则透明可撤回。',
       ),
@@ -3801,17 +3823,56 @@ class SamesoulAppState extends ChangeNotifier {
   }
 
   void addUploadedDoc(String title, String content) {
+    final cleanTitle = title
+        .replaceAll(RegExp(r'^[📄📎]\s*'), '')
+        .trim();
+    final finalTitle = cleanTitle.isEmpty ? 'new-note.md' : cleanTitle;
+    final ext = finalTitle.contains('.') ? finalTitle.split('.').last.toUpperCase() : 'MD';
     docs.insert(
       0,
       DocItem(
         id: 'doc_${DateTime.now().millisecondsSinceEpoch}',
-        title: '📎 ${title.trim().isEmpty ? "新上传个人资料.md" : title.trim()}',
-        subtitle: '刚刚上传 · 支持文档问答',
+        title: finalTitle,
+        subtitle: ext,
         isAiGenerated: false,
-        content: content.trim().isEmpty ? '用户手动上传至资料库，可供授权空间与全局对话检索。' : content.trim(),
+        content: content.trim().isEmpty ? '用户导入至资源库，可供授权空间与主聊天检索问答。' : content.trim(),
       ),
     );
     intimacyScore += 2;
+    notifyListeners();
+  }
+
+  void renameDoc(String docId, String newTitle) {
+    final trimmed = newTitle.trim();
+    if (trimmed.isEmpty) return;
+    for (final d in docs) {
+      if (d.id == docId) {
+        d.title = trimmed;
+      }
+    }
+    notifyListeners();
+  }
+
+  void deleteDoc(String docId) {
+    docs.removeWhere((d) => d.id == docId);
+    notifyListeners();
+  }
+
+  void deleteGeneratedMedia(String mediaId) {
+    generatedMediaItems.removeWhere((m) => m.id == mediaId);
+    notifyListeners();
+  }
+
+  void updateSystemMemoryFile(String filename, String content) {
+    systemMemoryFiles[filename] = content;
+    notifyListeners();
+  }
+
+  void reorderDrawerTabs(int oldIndex, int newIndex) {
+    if (oldIndex < 0 || oldIndex >= drawerTabOrder.length) return;
+    if (newIndex < 0 || newIndex >= drawerTabOrder.length) return;
+    final moved = drawerTabOrder.removeAt(oldIndex);
+    drawerTabOrder.insert(newIndex, moved);
     notifyListeners();
   }
 
