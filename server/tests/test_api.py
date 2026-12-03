@@ -100,3 +100,30 @@ def test_sse_token_streaming_and_checkpoint_persistence():
         assert ckpt_data["count"] >= 1
         assert ckpt_data["checkpoints"][0]["checkpoint_id"] == done_payload["trace"]["checkpoint_id"]
 
+
+def test_flight_hotel_plan_and_urge_followup_execution():
+    with TestClient(app) as client:
+        # 1. 发送「帮我规划下一次出差/旅行的机票与酒店比价方案」应直接执行并产出比价卡，绝不机械复读
+        r1 = client.post(
+            "/v1/chat/turn",
+            json={"session_id": "test_trip_urge", "user_text": "帮我规划下一次出差/旅行的机票与酒店比价方案"},
+        )
+        assert r1.status_code == 200
+        d1 = r1.json()
+        assert d1["rich_widget_type"] == "cloud_pc_flight_hotel"
+        assert "收到「帮我规划" not in d1["reply_text"]
+        assert "已同步写入今日跟进清单" not in d1["reply_text"]
+
+        # 2. 用户紧接着发「你怎么不去执行」，应回溯上一轮任务并立即再次落地执行，绝不把「你怎么不去执行」当待办复读
+        r2 = client.post(
+            "/v1/chat/turn",
+            json={"session_id": "test_trip_urge", "user_text": "你怎么不去执行"},
+        )
+        assert r2.status_code == 200
+        d2 = r2.json()
+        assert d2["rich_widget_type"] == "cloud_pc_flight_hotel"
+        assert "马上办" in d2["reply_text"]
+        assert "收到「你怎么不去执行」" not in d2["reply_text"]
+        assert "new_promise" not in d2["state_deltas"]
+
+

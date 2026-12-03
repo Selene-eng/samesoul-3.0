@@ -107,7 +107,7 @@ def build_openai_tool_schemas(is_side_chat: bool) -> list[dict[str, Any]]:
                         "properties": {
                             "task_kind": {
                                 "type": "string",
-                                "enum": ["comparison_table", "gold_research_doc", "snake_web_game"],
+                                "enum": ["comparison_table", "gold_research_doc", "snake_web_game", "flight_hotel_plan"],
                             },
                             "topic": {"type": "string"},
                         },
@@ -401,6 +401,18 @@ def execute_tool_with_scope_lock(
 
     if tool_name == "run_cloud_pc_task":
         kind = str(args.get("task_kind", "gold_research_doc"))
+        topic = str(args.get("topic", "深度调研")).strip()
+        if kind == "flight_hotel_plan":
+            return {
+                "log": ToolCallLogSchema(
+                    tool_name=tool_name,
+                    arguments_json=args_json,
+                    result_summary="Linux 云电脑已拉取航司直营与高分安静酒店实时比价方案",
+                    scope_lock="🔒 云电脑差旅比价沙盒",
+                ),
+                "rich_widget_type": "cloud_pc_flight_hotel",
+                "task_result_summary": "差旅机票与酒店比价方案已生成",
+            }
         if kind == "snake_web_game":
             return {
                 "log": ToolCallLogSchema(
@@ -417,20 +429,21 @@ def execute_tool_with_scope_lock(
                 "log": ToolCallLogSchema(
                     tool_name=tool_name,
                     arguments_json=args_json,
-                    result_summary="Linux 云电脑已生成 4 款千元降噪耳机结构化对比表",
+                    result_summary="Linux 云电脑已生成真实口碑与历史底价结构化对比表",
                     scope_lock="🔒 云电脑比价沙盒",
                 ),
                 "rich_widget_type": "cloud_pc_table",
                 "task_result_summary": "商品对比表格已生成",
             }
+        doc_title = "黄金市场与深度调研报告.md" if "黄金" in topic else f"{topic[:18]}·深度执行报告.md"
         doc_note = MemoryNoteRecord(
             id=f"doc_{ts}",
             folder_id="mf_docs",
             folder_name="资料库",
             scope_lock="🔒 云电脑 & 资料库",
             tense="现在",
-            title="黄金市场与深度调研报告.md",
-            content="由 Linux 云电脑后台抓取并生成的结构化调研报告，已同步归档至个人资料库。",
+            title=doc_title,
+            content=f"围绕「{topic}」由 Linux 云电脑后台抓取并生成的结构化调研报告，已同步归档至个人资料库。",
             origin_hint="云电脑沙盒自动归档",
         )
         db.add(doc_note)
@@ -439,7 +452,7 @@ def execute_tool_with_scope_lock(
             "log": ToolCallLogSchema(
                 tool_name=tool_name,
                 arguments_json=args_json,
-                result_summary="Linux 云电脑已生成深度调研文档并归档至资料库",
+                result_summary=f"Linux 云电脑已生成《{doc_title}》并归档至资料库",
                 scope_lock="🔒 云电脑 & 资料库",
             ),
             "rich_widget_type": "cloud_pc_gold_doc",

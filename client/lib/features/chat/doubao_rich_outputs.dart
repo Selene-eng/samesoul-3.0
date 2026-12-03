@@ -21,6 +21,7 @@ class DoubaoRichMessageAttachment extends StatelessWidget {
       'cloud_pc_table' => const CloudPcHeadphoneTableCard(),
       'cloud_pc_gold_doc' => const CloudPcGoldResearchCard(),
       'cloud_pc_snake_game' => const CloudPcSnakeGameCard(),
+      'cloud_pc_flight_hotel' => const CloudPcFlightHotelCard(),
       _ => const SizedBox.shrink(),
     };
   }
@@ -1802,6 +1803,235 @@ class _SpecRow extends StatelessWidget {
         children: [
           Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Color(0xFF111111))),
           Text(value, style: const TextStyle(fontSize: 16, color: Color(0xFF8C919B))),
+        ],
+      ),
+    );
+  }
+}
+
+/// 差旅/旅行机票与安静高分酒店实时比价卡片（支持多航线切换、一键锁价送门禁）
+class CloudPcFlightHotelCard extends StatefulWidget {
+  const CloudPcFlightHotelCard({super.key});
+
+  @override
+  State<CloudPcFlightHotelCard> createState() => _CloudPcFlightHotelCardState();
+}
+
+class _CloudPcFlightHotelCardState extends State<CloudPcFlightHotelCard> {
+  int _routeIdx = 0;
+
+  static const _routes = [
+    (
+      tab: '上海 ⇄ 北京',
+      flights: [
+        ('✈️ 东航 MU5103 · 09:00 虹桥T2→首都T2', '宽体 A350 · 准点率 95%', '¥680', '7.1折 直营底价'),
+        ('🚄 复兴号 G2 · 09:00 虹桥→北京南 (4h18m)', '二等静音车厢 · 市区直达', '¥662', '商务高性价比'),
+      ],
+      hotels: [
+        ('北京国贸大酒店 / 嘉里公寓静谧房', '4.9分 · 双层隔音高区 · 18:00前免费取消', '¥920/晚', '比OTA省 ¥140'),
+        ('北京三里屯通盈中心洲际（内庭安静房）', '4.8分 · 地铁步行3分钟 · 含双早+延迟退房', '¥860/晚', '协议特惠'),
+      ],
+    ),
+    (
+      tab: '上海 ⇄ 深圳',
+      flights: [
+        ('✈️ 深航 ZH9502 · 09:35 虹桥T2→宝安T3', '含20kg行李 · 准点率 93%', '¥620', '5.8折 早鸟特惠'),
+        ('✈️ 南航 CZ3582 · 19:15 虹桥T2→宝安T3', '晚班错峰 · 宽体机舒适排', '¥540', '4.9折 历史低位'),
+      ],
+      hotels: [
+        ('深圳南山科技园木棉花酒店（高区静谧房）', '4.9分 · 书香安静零临街 · 入住日18点前免损退', '¥698/晚', '比均价省 ¥110'),
+        ('深圳福田中心亚朵 S 酒店（深睡零压房）', '4.8分 · 独立慢回弹枕 · 免费夜宵与熨衣', '¥569/晚', '差旅严选'),
+      ],
+    ),
+    (
+      tab: '上海 ⇄ 成都',
+      flights: [
+        ('✈️ 川航 3U8962 · 10:15 虹桥T2→双流T1', '直飞双流近市区 · 准点率 94%', '¥730', '6.2折 避开天府远途'),
+        ('✈️ 国航 CA4502 · 14:10 浦东T2→双流T2', '午后从容出发 · 宽体执飞', '¥645', '5.5折 错峰优选'),
+      ],
+      hotels: [
+        ('成都太古里博舍周边·钓鱼台精品内院房', '4.9分 · 庭院竹林极静 · 免费取消窗口保护', '¥880/晚', '比平日省 ¥165'),
+        ('成都高新金融城希尔顿欢朋（高楼层静音房）', '4.8分 · 商务动线顺畅 · 含双早+免费停车', '¥498/晚', '高口碑之选'),
+      ],
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final state = SamesoulScope.of(context);
+    final cur = _routes[_routeIdx];
+
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 顶部航线切换胶囊
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (int i = 0; i < _routes.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 6),
+                  GestureDetector(
+                    onTap: () => setState(() => _routeIdx = i),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: _routeIdx == i ? const Color(0xFF1D6FE8) : Colors.white,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: _routeIdx == i ? const Color(0xFF1D6FE8) : const Color(0xFFD1D5DB),
+                        ),
+                      ),
+                      child: Text(
+                        _routes[i].tab,
+                        style: TextStyle(
+                          fontSize: 12.2,
+                          fontWeight: FontWeight.w700,
+                          color: _routeIdx == i ? Colors.white : const Color(0xFF374151),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            '航班 / 高铁实时底价对比',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF475569)),
+          ),
+          const SizedBox(height: 6),
+          for (final f in cur.flights)
+            Container(
+              margin: const EdgeInsets.only(bottom: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE5E7EB)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(f.$1, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF111827))),
+                        const SizedBox(height: 2),
+                        Text(f.$2, style: const TextStyle(fontSize: 11.5, color: Color(0xFF6B7280))),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(f.$3, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFFDC2626))),
+                      Text(f.$4, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF059669))),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 6),
+          const Text(
+            '高分安静酒店（已剔除临街与装修异味差评）',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF475569)),
+          ),
+          const SizedBox(height: 6),
+          for (final h in cur.hotels)
+            Container(
+              margin: const EdgeInsets.only(bottom: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE5E7EB)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('🏨 ${h.$1}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF111827))),
+                        const SizedBox(height: 2),
+                        Text(h.$2, style: const TextStyle(fontSize: 11.5, color: Color(0xFF6B7280))),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(h.$3, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Color(0xFF1D6FE8))),
+                      Text(h.$4, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFFD97706))),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  onTap: () {
+                    state.approvals.insert(
+                      0,
+                      ApprovalItem(
+                        id: 'ap_trip_${DateTime.now().millisecondsSinceEpoch}',
+                        title: '差旅锁价预审：${cur.tab}（${cur.flights.first.$1} + ${cur.hotels.first.$1}）',
+                        source: '由差旅比价引擎自动锁免费取消底价单',
+                        gateTag: '对外预订扣费门禁 · 等你点头',
+                        draftPreview: '交通：${cur.flights.first.$1}（${cur.flights.first.$3}）\n住宿：${cur.hotels.first.$1}（${cur.hotels.first.$3}，入住日18:00前免费取消）',
+                      ),
+                    );
+                    state.setTab(2);
+                    showSamesoulToast(context, '✓ 已锁定底价并送入「今日 → Sentinel 门禁」待确认');
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1D6FE8),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Text(
+                      '一键锁底价（送门禁确认）',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: () {
+                  state.addSandboxWatchTask('每 30 分钟巡检 · ${cur.tab} 机酒降价退差提醒');
+                  showSamesoulToast(context, '🕒 已加入后台每 30 分钟降价自动盯盘');
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFD1D5DB)),
+                  ),
+                  child: const Text(
+                    '开启降价提醒',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF374151)),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
