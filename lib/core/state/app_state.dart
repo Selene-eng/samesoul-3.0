@@ -101,10 +101,10 @@ class SamesoulAppState extends ChangeNotifier {
   String userPreferredTitle = '小周'; // 对话中可随时直接改称呼（如「以后叫我皇上」）并实时注入 Agent 偏好记忆
   String userEmail = 'xiaozhou@samesoulai.com';
 
-  // Agent 模型网关配置（支持真实接入豆包火山方舟 / DeepSeek / OpenAI / Gemini 兼容 Tool Calling 接口）
-  String llmProviderPreset = '豆包 · 火山方舟 (OpenAI兼容)';
-  String llmBaseUrl = 'https://ark.cn-beijing.volces.com/api/v3/chat/completions';
-  String llmModelName = 'doubao-1-5-pro-32k-250115';
+  // Agent 模型网关配置（默认沿用 samesoul-djh2 服务端多模型智能路由池：Kimi-K3.1-Pro / 千问4-Max / DeepSeek-V4 / GLM-5.3 / 豆包）
+  String llmProviderPreset = 'Samesoul 智能路由 (沿用 djh2)';
+  String llmBaseUrl = '';
+  String llmModelName = 'auto';
   String llmApiKey = '';
   String vipTier = 'Pro';
   String thinkingMode = 'balanced'; // 'fast' | 'balanced' | 'performance'

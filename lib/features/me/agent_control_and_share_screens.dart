@@ -793,8 +793,8 @@ class _ShareAvatarSheetContent extends StatefulWidget {
 }
 
 class _ShareAvatarSheetContentState extends State<_ShareAvatarSheetContent> {
-  final PageController _pageCtrl = PageController(viewportFraction: 0.82);
-  int _pageIndex = 0;
+  late final PageController _pageCtrl;
+  late int _pageIndex;
 
   static const _cards = [
     (
@@ -821,7 +821,21 @@ class _ShareAvatarSheetContentState extends State<_ShareAvatarSheetContent> {
       inkColor: Color(0xFF44267A),
       pose: 'plush_star_cape',
     ),
+    (
+      topColor: Color(0xFFD3DFEE),
+      bottomColor: Color(0xFFE5EEF9),
+      inkColor: Color(0xFF1E293B),
+      pose: 'black_cat',
+    ),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    final idx = _cards.indexWhere((c) => c.pose == widget.state.selectedAvatarPose);
+    _pageIndex = idx >= 0 ? idx : 0;
+    _pageCtrl = PageController(viewportFraction: 0.82, initialPage: _pageIndex);
+  }
 
   @override
   void dispose() {
@@ -1345,7 +1359,7 @@ class DiaryCalendarFlipBadge extends StatelessWidget {
   }
 }
 
-/// 第五栏陪伴主页顶部的沉浸式全出血 3D 蓬松小黑猫特写插画 + 发光星座亲密度图标
+/// 第五栏陪伴主页顶部的沉浸式全出血虚拟形象特写 + 发光星座亲密度图标（实时与当前所选虚拟形象 1:1 匹配）
 class CompanionHeroHeader extends StatelessWidget {
   const CompanionHeroHeader({super.key, required this.state});
   final SamesoulAppState state;
@@ -1360,10 +1374,11 @@ class CompanionHeroHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final progress = (state.intimacyScore / 1500).clamp(0.16, 1.0);
+    final isBlackCat = state.selectedAvatarPose == 'black_cat';
 
     return Column(
       children: [
-        // 顶部全出血蓬松黑猫特写与叠字区（对齐截图 104136）
+        // 顶部全出血虚拟形象特写与叠字区（自动同步 plush_classic / plush_working / plush_orb / plush_star_cape / black_cat）
         SizedBox(
           height: 256,
           width: double.infinity,
@@ -1371,11 +1386,19 @@ class CompanionHeroHeader extends StatelessWidget {
             alignment: Alignment.center,
             children: [
               Positioned.fill(
-                child: CustomPaint(
-                  painter: _FullBleedBlackCatHeroPainter(),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const AgentControlCenterScreen()),
+                  ),
+                  child: CustomPaint(
+                    painter: isBlackCat
+                        ? _FullBleedBlackCatHeroPainter()
+                        : _FullBleedPlushHeroPainter(pose: state.selectedAvatarPose),
+                  ),
                 ),
               ),
-              // 右上角轻量控制中心、分享与设置快捷圆钮
+              // 右上角轻量控制中心、分享快捷圆钮
               Positioned(
                 top: 8,
                 right: 16,
@@ -1384,7 +1407,7 @@ class CompanionHeroHeader extends StatelessWidget {
                   children: [
                     _HeroGlassIconBtn(
                       icon: Icons.tune_rounded,
-                      tooltip: '智能体控制中心',
+                      tooltip: '切换虚拟形象与智能体控制',
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(builder: (_) => const AgentControlCenterScreen()),
                       ),
@@ -1399,31 +1422,39 @@ class CompanionHeroHeader extends StatelessWidget {
                 ),
               ),
               Positioned(
-                bottom: 26,
+                bottom: 24,
                 left: 20,
                 right: 20,
-                child: Column(
-                  children: [
-                    Text(
-                      state.agentName,
-                      style: const TextStyle(
-                        fontSize: 32,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                        shadows: [Shadow(color: Color(0x66000000), blurRadius: 12, offset: Offset(0, 2))],
+                child: IgnorePointer(
+                  child: Column(
+                    children: [
+                      Text(
+                        state.agentName,
+                        style: TextStyle(
+                          fontSize: 32,
+                          fontWeight: FontWeight.w800,
+                          color: isBlackCat ? Colors.white : const Color(0xFF1A2233),
+                          shadows: isBlackCat
+                              ? const [Shadow(color: Color(0x66000000), blurRadius: 12, offset: Offset(0, 2))]
+                              : const [Shadow(color: Color(0xCCFFFFFF), blurRadius: 12)],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '从2026年12月1日起陪伴${state.userName}',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.white.withValues(alpha: 0.92),
-                        shadows: const [Shadow(color: Color(0x55000000), blurRadius: 8)],
+                      const SizedBox(height: 6),
+                      Text(
+                        '从2026年12月1日起陪伴${state.userName}',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: isBlackCat
+                              ? Colors.white.withValues(alpha: 0.92)
+                              : const Color(0xFF334155).withValues(alpha: 0.92),
+                          shadows: isBlackCat
+                              ? const [Shadow(color: Color(0x55000000), blurRadius: 8)]
+                              : const [Shadow(color: Color(0xCCFFFFFF), blurRadius: 8)],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -1669,4 +1700,209 @@ class _FullBleedBlackCatHeroPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// 全出血 3D 绒感虚拟精灵特写画笔（1:1 匹配当前选中的 plush_classic / plush_working / plush_orb / plush_star_cape 形象）
+class _FullBleedPlushHeroPainter extends CustomPainter {
+  const _FullBleedPlushHeroPainter({required this.pose});
+  final String pose;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    // 顶部纯净白渐变至柔雾蓝底，与下方亲密度玻璃卡无缝衔接
+    final List<Color> bgColors = switch (pose) {
+      'plush_star_cape' => const [Color(0xFFFAF7FF), Color(0xFFDCD6F3), Color(0xFFC3D5EC)],
+      'plush_orb' => const [Color(0xFFFFFBF4), Color(0xFFDFE6F6), Color(0xFFC3D5EC)],
+      'plush_classic' => const [Color(0xFFFFF9FC), Color(0xFFE0E6F5), Color(0xFFC3D5EC)],
+      _ => const [Colors.white, Color(0xFFD8E4F3), Color(0xFFC3D5EC)],
+    };
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: bgColors,
+        ).createShader(Offset.zero & size),
+    );
+
+    // 背后柔光晕环，凸显 3D 绒感立体层次
+    final cx = w * 0.5;
+    canvas.drawCircle(
+      Offset(cx, h * 0.44),
+      h * 0.42,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [Colors.white.withValues(alpha: 0.78), Colors.white.withValues(alpha: 0.0)],
+        ).createShader(Rect.fromCircle(center: Offset(cx, h * 0.44), radius: h * 0.42)),
+    );
+
+    // 若为工作态，先绘头顶包耳耳机弓架（位于毛绒头顶上方外缘）
+    final bodyW = (h * 0.68).clamp(150.0, w * 0.56);
+    if (pose == 'plush_working') {
+      final hpBand = Paint()
+        ..color = const Color(0xFFAEB3BC)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 9.5
+        ..strokeCap = StrokeCap.round;
+      canvas.drawArc(
+        Rect.fromCenter(center: Offset(cx, h * 0.42), width: bodyW * 0.96, height: h * 0.64),
+        3.22,
+        2.96,
+        false,
+        hpBand,
+      );
+      // 左右包耳软垫
+      for (final sign in const [-1.0, 1.0]) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(center: Offset(cx + sign * bodyW * 0.49, h * 0.42), width: 20, height: 42),
+            const Radius.circular(10),
+          ),
+          Paint()..color = const Color(0xFF949BA6),
+        );
+      }
+    }
+
+    // 米白奶油毛绒精灵连体轮廓（微阴影 + 暖奶白立体渐变）
+    final bodyRect = Rect.fromCenter(center: Offset(cx, h * 0.56), width: bodyW, height: h * 0.84);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(bodyRect.shift(const Offset(0, 6)), Radius.circular(bodyW * 0.48)),
+      Paint()
+        ..color = const Color(0x22334155)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(bodyRect, Radius.circular(bodyW * 0.48)),
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(-0.15, -0.35),
+          radius: 0.95,
+          colors: [Color(0xFFF3ECE3), Color(0xFFE6DACB), Color(0xFFD5C6B5)],
+        ).createShader(bodyRect),
+    );
+
+    // 奶油圆脸窗口
+    final faceRect = Rect.fromCenter(center: Offset(cx, h * 0.40), width: bodyW * 0.62, height: h * 0.29);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(faceRect, Radius.circular(faceRect.height * 0.46)),
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFFF4E8), Color(0xFFF7E4D0)],
+        ).createShader(faceRect),
+    );
+
+    // 柔和腮红
+    final blush = Paint()
+      ..color = const Color(0xFFF4A29E).withValues(alpha: 0.52)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.5);
+    canvas.drawOval(Rect.fromCenter(center: Offset(cx - bodyW * 0.19, h * 0.43), width: 19, height: 11), blush);
+    canvas.drawOval(Rect.fromCenter(center: Offset(cx + bodyW * 0.19, h * 0.43), width: 19, height: 11), blush);
+
+    // 灵动黑豆眼 + 高光点
+    final eyePaint = Paint()..color = const Color(0xFF1F1A17);
+    final glint = Paint()..color = Colors.white.withValues(alpha: 0.92);
+    for (final sign in const [-1.0, 1.0]) {
+      final ex = cx + sign * bodyW * 0.13;
+      final ey = h * 0.39;
+      canvas.drawCircle(Offset(ex, ey), 6.2, eyePaint);
+      canvas.drawCircle(Offset(ex - 2.0, ey - 2.2), 2.1, glint);
+    }
+
+    // 治愈系微笑弧线
+    final smile = Paint()
+      ..color = const Color(0xFF4A372F)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(
+      Rect.fromCenter(center: Offset(cx, h * 0.415), width: 22, height: 14),
+      0.22,
+      2.7,
+      false,
+      smile,
+    );
+
+    // 按当前虚拟形象姿势绘制标志性配饰
+    if (pose == 'plush_working') {
+      // 右下角银灰色笔记本电脑
+      final laptop = Path()
+        ..moveTo(cx + bodyW * 0.08, h * 0.72)
+        ..lineTo(cx + bodyW * 0.18, h * 0.50)
+        ..lineTo(cx + bodyW * 0.58, h * 0.50)
+        ..lineTo(cx + bodyW * 0.48, h * 0.72)
+        ..close();
+      canvas.drawPath(
+        laptop,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFB4BAC5), Color(0xFF8C93A0)],
+          ).createShader(Rect.fromLTWH(cx, h * 0.48, bodyW * 0.6, h * 0.28)),
+      );
+      canvas.drawCircle(Offset(cx + bodyW * 0.34, h * 0.61), 4.2, Paint()..color = Colors.white.withValues(alpha: 0.75));
+    } else if (pose == 'plush_orb') {
+      // 胸前发光蓝紫星云魔法球
+      final orbCenter = Offset(cx, h * 0.63);
+      canvas.drawCircle(
+        orbCenter,
+        30,
+        Paint()
+          ..color = const Color(0xFF818CF8).withValues(alpha: 0.32)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
+      );
+      canvas.drawCircle(
+        orbCenter,
+        22,
+        Paint()
+          ..shader = const RadialGradient(
+            center: Alignment(-0.28, -0.3),
+            colors: [Color(0xFFEEF2FF), Color(0xFF818CF8), Color(0xFF4F46E5)],
+          ).createShader(Rect.fromCircle(center: orbCenter, radius: 22)),
+      );
+    } else if (pose == 'plush_star_cape') {
+      // 深紫天鹅绒星辰披肩 + 胸前立体金星勋章
+      final cape = Path()
+        ..moveTo(cx - bodyW * 0.44, h * 0.54)
+        ..quadraticBezierTo(cx, h * 0.66, cx + bodyW * 0.44, h * 0.54)
+        ..lineTo(cx + bodyW * 0.50, h * 0.74)
+        ..quadraticBezierTo(cx, h * 0.84, cx - bodyW * 0.50, h * 0.74)
+        ..close();
+      canvas.drawPath(
+        cape,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF6D48A8), Color(0xFF4B2E7D)],
+          ).createShader(Rect.fromLTWH(cx - bodyW * 0.5, h * 0.52, bodyW, h * 0.34)),
+      );
+      canvas.drawCircle(Offset(cx, h * 0.63), 11, Paint()..color = const Color(0xFFF59E0B));
+      canvas.drawCircle(Offset(cx - 2, h * 0.61), 3.5, Paint()..color = const Color(0xFFFEF3C7));
+    }
+
+    // 底部柔和雾蓝羽化过渡遮罩，确保标题文字清晰可读并与下方渐变背景自然融合
+    canvas.drawRect(
+      Rect.fromLTWH(0, h * 0.64, w, h * 0.36),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            const Color(0xFFC3D5EC).withValues(alpha: 0.0),
+            const Color(0xFFC3D5EC).withValues(alpha: 0.82),
+            const Color(0xFFC3D5EC),
+          ],
+        ).createShader(Rect.fromLTWH(0, h * 0.64, w, h * 0.36)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _FullBleedPlushHeroPainter oldDelegate) => oldDelegate.pose != pose;
 }
