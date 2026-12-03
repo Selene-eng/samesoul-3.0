@@ -340,9 +340,10 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
                     "tool_choice": "auto",
                     "temperature": 0.5,
                 }
-                if "volces.com" in state["llm_base_url"]:
+                is_volc = "volces.com" in state["llm_base_url"]
+                if is_volc:
                     req_json["thinking"] = {"type": "disabled"}
-                with httpx.Client(timeout=26.0) as client:
+                with httpx.Client(timeout=26.0, trust_env=not is_volc) as client:
                     resp = client.post(
                         state["llm_base_url"],
                         headers={
@@ -489,9 +490,10 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
                         "messages": followup_msgs,
                         "temperature": 0.4,
                     }
-                    if "volces.com" in state["llm_base_url"]:
+                    is_volc = "volces.com" in state["llm_base_url"]
+                    if is_volc:
                         f_json["thinking"] = {"type": "disabled"}
-                    with httpx.Client(timeout=24.0) as client:
+                    with httpx.Client(timeout=24.0, trust_env=not is_volc) as client:
                         r2 = client.post(
                             state["llm_base_url"],
                             headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},

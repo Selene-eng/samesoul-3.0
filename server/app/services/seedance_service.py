@@ -37,12 +37,17 @@ def _friendly_ark_error(raw_err: str) -> str:
     return raw_err[:260]
 
 
+def _ark_http_client(timeout: float = 20.0) -> httpx.Client:
+    """火山方舟与北京 TOS 均位于国内骨干网，设置 trust_env=False 直连避免走本地代理端口卡顿。"""
+    return httpx.Client(timeout=timeout, follow_redirects=True, trust_env=False)
+
+
 def _download_to_media_store(url: str, subdir: str, filename: str) -> str | None:
     if not url or not url.startswith(("http://", "https://")):
         return None
     target_path = settings.media_store_dir / subdir / filename
     try:
-        with httpx.Client(timeout=60.0, follow_redirects=True) as client:
+        with _ark_http_client(timeout=25.0) as client:
             resp = client.get(url)
             resp.raise_for_status()
             target_path.write_bytes(resp.content)
@@ -50,6 +55,29 @@ def _download_to_media_store(url: str, subdir: str, filename: str) -> str | None
         return f"{base}/media/{subdir}/{filename}"
     except Exception:
         return None
+
+
+def _background_cache_media_files(local_task_id: str, remote_vid: str | None, remote_lf: str | None, ext: str) -> None:
+    local_vid = _download_to_media_store(remote_vid, "videos", f"{local_task_id}.{ext}") if remote_vid else None
+    local_lf = _download_to_media_store(remote_lf, "frames", f"{local_task_id}.jpg") if remote_lf else None
+    if not local_vid and not local_lf:
+        return
+    with SessionLocal() as db:
+        rec = db.get(VideoGenerationTaskRecord, local_task_id)
+        if rec is None:
+            return
+        if local_vid:
+            rec.video_url = local_vid
+        if local_lf:
+            rec.last_frame_url = local_lf
+        if rec.media_id:
+            mrec = db.get(GeneratedMediaRecord, rec.media_id)
+            if mrec is not None:
+                if local_vid:
+                    mrec.network_url = local_vid
+                if local_lf:
+                    mrec.last_frame_url = local_lf
+        db.commit()
 
 
 def _sync_ark_task_dict_to_db(
@@ -84,14 +112,16 @@ def _sync_ark_task_dict_to_db(
         content_obj = ark_data.get("content") or {}
         remote_vid = content_obj.get("video_url") or content_obj.get("file_url")
         remote_lf = content_obj.get("last_frame_url")
+        need_bg_cache = False
+        ext = "mov" if task_rec.output_format == "mov" else "mp4"
         if remote_vid:
             task_rec.remote_video_url = str(remote_vid)
-            ext = "mov" if task_rec.output_format == "mov" else "mp4"
-            local_vid = _download_to_media_store(str(remote_vid), "videos", f"{task_rec.id}.{ext}")
-            task_rec.video_url = local_vid or str(remote_vid)
-        if remote_lf:
-            local_lf = _download_to_media_store(str(remote_lf), "frames", f"{task_rec.id}.jpg")
-            task_rec.last_frame_url = local_lf or str(remote_lf)
+            if not (task_rec.video_url and task_rec.video_url.startswith(settings.public_server_base_url)):
+                task_rec.video_url = str(remote_vid)
+                need_bg_cache = True
+        if remote_lf and not (task_rec.last_frame_url and task_rec.last_frame_url.startswith(settings.public_server_base_url)):
+            task_rec.last_frame_url = str(remote_lf)
+            need_bg_cache = True
 
         if media_rec is not None:
             media_rec.status = "succeeded"
@@ -103,6 +133,14 @@ def _sync_ark_task_dict_to_db(
             media_rec.created_label = (
                 "刚刚 · Seedance 样片" if task_rec.is_draft else "刚刚 · Seedance 2.5 生成"
             )
+        db.commit()
+        if need_bg_cache:
+            threading.Thread(
+                target=_background_cache_media_files,
+                args=(task_rec.id, str(remote_vid) if remote_vid else None, str(remote_lf) if remote_lf else None, ext),
+                daemon=True,
+            ).start()
+        return
     elif status in ("failed", "expired"):
         err_obj = ark_data.get("error")
         err_str = (
@@ -134,7 +172,7 @@ def _poll_ark_video_task_worker(local_task_id: str, ark_task_id: str, api_key: s
             sleep_sec = 4.0 if attempt <= 8 else 7.0
             time.sleep(sleep_sec)
             try:
-                with httpx.Client(timeout=20.0) as client:
+                with _ark_http_client(timeout=15.0) as client:
                     resp = client.get(url, headers=headers)
                     if resp.status_code >= 400:
                         continue
@@ -333,7 +371,7 @@ def submit_seedance_video_task(
                     priority=priority,
                     user_id=user_id,
                 )
-                with httpx.Client(timeout=25.0) as client:
+                with _ark_http_client(timeout=20.0) as client:
                     resp = client.post(create_url, headers=headers, json=cand_payload)
                 if resp.status_code in (200, 201):
                     resp_json = resp.json()
@@ -428,7 +466,7 @@ def refresh_seedance_task_once(
     if rec.ark_task_id and api_key and rec.status in ("queued", "running"):
         try:
             url = f"{settings.ark_base_url.rstrip('/')}/contents/generations/tasks/{rec.ark_task_id}"
-            with httpx.Client(timeout=12.0) as client:
+            with _ark_http_client(timeout=10.0) as client:
                 resp = client.get(url, headers={"Authorization": f"Bearer {api_key}"})
                 if resp.status_code == 200:
                     _sync_ark_task_dict_to_db(db, rec, resp.json())
@@ -458,7 +496,7 @@ def generate_seedream_image(prompt: str, override_api_key: str | None = None) ->
     if not api_key or not api_url:
         return None
     try:
-        with httpx.Client(timeout=28.0) as client:
+        with _ark_http_client(timeout=25.0) as client:
             resp = client.post(
                 api_url,
                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
