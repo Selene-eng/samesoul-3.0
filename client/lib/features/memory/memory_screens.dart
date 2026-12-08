@@ -6,6 +6,7 @@ import '../chat/media_generation_widgets.dart';
 import '../me/family_and_mall_screens.dart';
 import '../me/me_screens.dart';
 import 'muse_resource_library_screen.dart';
+import '../personal/personal_features_screen.dart';
 
 /// Tab 3：记忆（完整保留 Today 记忆模块 + 搬入低保真原型「我的档案 · 随身记录 · 日记报告 · 资料库」四子栏 + Samesoul 差异化声纹锁/时态溯源/先问再记）
 class MemoryTab extends StatelessWidget {
@@ -246,6 +247,11 @@ class MemoryTab extends StatelessWidget {
               children: [
                 const Text('记忆', style: SamesoulText.heroTitle),
                 const Spacer(),
+                IconButton(
+                  tooltip: '记忆设置与相册',
+                  icon: const Icon(Icons.photo_library_outlined),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PersonalFeaturesScreen(baseUrl: state.backendBaseUrl, initialIndex: 3))),
+                ),
                 GestureDetector(
                   onTap: () => _openGlobalMemorySearch(context, state),
                   child: Container(
@@ -938,154 +944,10 @@ class _TodayAndWikiArchiveSubView extends StatelessWidget {
 class _AmbientRecordingSubView extends StatelessWidget {
   const _AmbientRecordingSubView({required this.state});
   final SamesoulAppState state;
-
   @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 4, 18, 22),
-      children: [
-        SamesoulCard(
-          color: Colors.white.withValues(alpha: 0.92),
-          onTap: () {
-            state.setMallCategory('随身录音');
-            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HardwareMallScreen()));
-          },
-          child: const Row(
-            children: [
-              Text('🎙️', style: TextStyle(fontSize: 22)),
-              SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('搭配 Samesoul 磁吸录音卡 / 水滴吊坠无感闪记', style: SamesoulText.rowTitle),
-                    SizedBox(height: 2),
-                    Text('官方硬件商城热销 · 3.2mm 磁吸贴手机背面 · 积分可立减 ¥50', style: SamesoulText.rowSubtitle),
-                  ],
-                ),
-              ),
-              SamesoulBadge.blue('去商城 ›'),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        SamesoulCard(
-          color: SamesoulColors.brandBlueBg,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('🔒「只记我说的」隐私模式', style: SamesoulText.rowTitle),
-                        SizedBox(height: 2),
-                        Text('声纹只留本人原话，他人仅留脱敏概括，转完即删原音频', style: SamesoulText.rowSubtitle),
-                      ],
-                    ),
-                  ),
-                  SamesoulSwitch(
-                    value: state.onlyMeMode,
-                    onChanged: (_) {
-                      state.toggleOnlyMeMode();
-                      showSamesoulToast(
-                        context,
-                        state.onlyMeMode ? '已开启「只记我说的」声纹脱敏' : '已切换为完整对话文字记录',
-                      );
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const SamesoulBadge.ok('✓ 15秒本人声纹已注册（端侧 0 额度消耗）'),
-                  GestureDetector(
-                    onTap: () {
-                      state.enrollVoiceprint();
-                      showSamesoulToast(context, '已完成 15 秒本人声纹校准');
-                    },
-                    child: const Text('重录声纹', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: SamesoulColors.brandBlue)),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        SamesoulButton(
-          label: '🎙 开始新的随身记录（走耳机 / 眼镜 / 手机麦克风）',
-          primary: true,
-          onTap: () {
-            state.addSimulatedRecording(durationSeconds: 420, topic: '与猎头李姐沟通周三面试考察重点');
-            showSamesoulToast(context, '已生成声纹纪要并同步 1 笔新承诺至「今日」');
-          },
-        ),
-        const SizedBox(height: 16),
-        const SamesoulSectionLabel('最近线下谈话'),
-        for (final rec in state.recordings) ...[
-          SamesoulCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(rec.meta, style: SamesoulText.rowSubtitle),
-                const SizedBox(height: 4),
-                Text(rec.title, style: SamesoulText.cardTitle),
-                const SizedBox(height: 6),
-                Text('纪要：${rec.summary}', style: SamesoulText.body),
-                const SizedBox(height: 10),
-                SamesoulGroupedList(
-                  children: [
-                    SamesoulRow(
-                      title: rec.otherSpeaker,
-                      subtitle: state.onlyMeMode ? rec.otherGist : rec.otherRaw,
-                      trailing: rec.otherSpeaker.contains('待认领')
-                          ? GestureDetector(
-                              onTap: () {
-                                state.assignRecordingSpeaker(rec.id, '李姐（猎头）');
-                                showSamesoulToast(context, '已认领说话人为李姐并归入人物页');
-                              },
-                              child: const SamesoulBadge.blue('认领为李姐'),
-                            )
-                          : null,
-                    ),
-                    SamesoulRow(title: '你 · 本人声纹', subtitle: rec.myRaw),
-                  ],
-                ),
-                if (rec.extractedTodos.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  const SamesoulSectionLabel('听出来的待办（同步至承诺账本）'),
-                  SamesoulGroupedList(
-                    children: [
-                      for (int i = 0; i < rec.extractedTodos.length; i++)
-                        SamesoulRow(
-                          title: rec.extractedTodos[i].$1,
-                          subtitle: rec.extractedTodos[i].$2,
-                          trailing: SamesoulSwitch(
-                            value: rec.extractedTodos[i].$3,
-                            onChanged: (_) {
-                              state.toggleRecordingTodo(rec.id, i);
-                              showSamesoulToast(context, '已更新待办同步状态');
-                            },
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
-      ],
-    );
-  }
+  Widget build(BuildContext context) => PersonalRecordingsPanel(baseUrl: state.backendBaseUrl);
 }
 
-/// 子栏 2：低保真原型「日记与报告（日 / 周 / 月 / 年）」完整搬迁（纯纪实可溯源 + 提意见调教文风）
 class _PeriodicReportsSubView extends StatelessWidget {
   const _PeriodicReportsSubView({required this.state});
   final SamesoulAppState state;
@@ -2033,10 +1895,7 @@ class AmbientRecordingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = SamesoulScope.of(context);
-    return SamesoulGradientScaffold(
-      appBar: AppBar(title: const Text('随身声纹记录（只记我说的）', style: SamesoulText.cardTitle)),
-      body: _AmbientRecordingSubView(state: state),
-    );
+    return PersonalFeaturesScreen(baseUrl: state.backendBaseUrl, initialIndex: 4);
   }
 }
 

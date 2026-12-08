@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
 import '../agent/agent_runtime.dart';
 import '../config/api_config.dart';
@@ -287,6 +288,27 @@ class SamesoulAppState extends ChangeNotifier {
   };
 
   String backendBaseUrl = SamesoulApiConfig.defaultBaseUrl;
+  Map<String, dynamic> cloudPcStatus = {'connected': false, 'message': '尚未验证 Linux 执行环境'};
+
+  void applyCloudPcStatus(Map<String, dynamic> status) {
+    cloudPcStatus = status;
+    for (final device in deviceNodes.where((d) => d.deviceType == 'cloud_pc')) {
+      device.connected = status['connected'] == true;
+      device.statusText = status['message']?.toString() ?? '尚未验证执行环境';
+    }
+  }
+
+  Future<bool> refreshCloudPcStatus() async {
+    try {
+      if (!backendEnabled) throw StateError('backend disabled');
+      applyCloudPcStatus(await SamesoulApiClient.fetchCloudPcStatus(backendBaseUrl));
+    } catch (_) {
+      applyCloudPcStatus({'connected': false, 'message': '后端不可达，执行环境尚未验证'});
+    }
+    if (!_videoStateDisposed) notifyListeners();
+    return cloudPcStatus['connected'] == true;
+  }
+
   bool backendEnabled = true;
   bool backendConnected = false;
   bool sseStreamingEnabled = true;
@@ -362,14 +384,20 @@ class SamesoulAppState extends ChangeNotifier {
   List<Map<String, dynamic>> checkpointHistory = [];
   String backendStatusLabel = '未检测到本地 FastAPI 后端（自动端侧兜底）';
 
-  SamesoulAppState() {
+  SamesoulAppState({bool autoSync = true}) {
     _initDefaults();
-    syncWithBackend();
+    if (autoSync) syncWithBackend();
   }
 
   Future<bool> syncWithBackend() async {
+    final skillRevision = _skillRevision;
     if (!backendEnabled || backendBaseUrl.trim().isEmpty) {
       backendConnected = false;
+      applyCloudPcStatus({'connected': false, 'message': '后端不可达，执行环境尚未验证'});
+      for (final c in appConnectors.where((c) => c.tier == 'cloud')) {
+        c.connected = false;
+        c.statusMessage = '后端不可达，连接状态尚未验证';
+      }
       backendStatusLabel = '已手动切换为纯端侧模式';
       notifyListeners();
       return false;
@@ -377,6 +405,19 @@ class SamesoulAppState extends ChangeNotifier {
     try {
       await SamesoulApiClient.checkHealth(backendBaseUrl);
       final boot = await SamesoulApiClient.fetchBootstrap(backendBaseUrl);
+      if (_videoStateDisposed) return false;
+      final savedMedia = boot['generated_media'] as List<dynamic>?;
+      if (savedMedia != null) {
+        final restored = savedMedia.map((raw) => GeneratedMediaItem.fromJson(raw as Map<String, dynamic>)).toList();
+        final savedIds = restored.map((item) => item.id).toSet();
+        generatedMediaItems = [
+          ...generatedMediaItems.where((item) => !savedIds.contains(item.id)),
+          ...restored,
+        ];
+        for (final item in restored.where((item) => item.isVideo && item.isPendingTask)) {
+          startVideoTaskPolling(item);
+        }
+      }
       final prof = boot['profile'] as Map<String, dynamic>?;
       if (prof != null) {
         if ((prof['agent_name'] ?? '').toString().isNotEmpty) {
@@ -392,16 +433,131 @@ class SamesoulAppState extends ChangeNotifier {
           intimacyScore = (prof['intimacy_score'] as num).toInt();
         }
       }
+
+      final remoteNotes = boot['memory_notes'] as List<dynamic>?;
+      if (remoteNotes != null) {
+        _applyRemoteMemoryNotes(remoteNotes, remoteWikiAbout: prof?['wiki_about']?.toString());
+      }
+
+      final remoteChats = boot['chat_messages'] as List<dynamic>?;
+      if (remoteChats != null && remoteChats.isNotEmpty) {
+        chatMessages = [
+          for (final raw in remoteChats)
+            if (raw is Map<String, dynamic>) _deserializeRemoteChatMessage(raw),
+        ];
+      }
+
+      final remoteApprovals = boot['approvals'] as List<dynamic>?;
+      if (remoteApprovals != null && remoteApprovals.isNotEmpty) {
+        final existingIds = approvals.map((a) => a.id).toSet();
+        for (final raw in remoteApprovals) {
+          if (raw is Map<String, dynamic>) {
+            final id = (raw['id'] ?? '').toString();
+            if (id.isNotEmpty && !existingIds.contains(id)) {
+              approvals.insert(
+                0,
+                ApprovalItem(
+                  id: id,
+                  title: (raw['title'] ?? '').toString(),
+                  source: (raw['source'] ?? 'FastAPI 持久化门禁').toString(),
+                  gateTag: (raw['gate_tag'] ?? '对外动作门禁 · 等你点头').toString(),
+                  draftPreview: raw['draft_preview']?.toString(),
+                  resolved: raw['resolved'] == true,
+                  resolutionText: raw['resolution_text']?.toString(),
+                ),
+              );
+            }
+          }
+        }
+      }
+
       backendConnected = true;
+      for (final c in appConnectors.where((c) => c.tier == 'cloud')) {
+        c.connected = false;
+        c.statusMessage = '尚未完成真实授权';
+      }
+      final integrations = boot['integrations'] as Map<String, dynamic>?;
+      if (integrations != null) {
+        if (skillRevision == _skillRevision) {
+          _applySkills(integrations['skills'] as List<dynamic>? ?? const []);
+        }
+        _applyConnectorStatuses(integrations);
+      }
       backendStatusLabel = '已连接 FastAPI + LangGraph ($backendBaseUrl)';
       await refreshCheckpoints();
       notifyListeners();
       return true;
     } catch (_) {
       backendConnected = false;
+      applyCloudPcStatus({'connected': false, 'message': '后端不可达，执行环境尚未验证'});
+      for (final c in appConnectors.where((c) => c.tier == 'cloud')) {
+        c.connected = false;
+        c.statusMessage = '后端不可达，连接状态尚未验证';
+      }
       backendStatusLabel = '后端未启动（已自动平滑降级端侧引擎）';
       notifyListeners();
       return false;
+    }
+  }
+
+  bool integrationsRefreshing = false;
+  String? integrationsError;
+
+  void _applyConnectorStatuses(Map<String, dynamic> integrations) {
+    applyCloudPcStatus(integrations['cloud_pc'] as Map<String, dynamic>? ?? {'connected': false, 'message': '后端尚未提供执行环境状态'});
+    for (final c in appConnectors.where((c) => c.tier == 'cloud')) {
+      c.connected = false;
+      c.statusMessage = '尚未完成真实授权';
+    }
+    for (final raw
+        in integrations['connectors'] as List<dynamic>? ?? const []) {
+      for (final c in appConnectors.where((c) => c.id == raw['id'])) {
+        c.connected = raw['connected'] == true;
+        c.statusMessage = (raw['error'] ?? raw['message'])?.toString();
+      }
+    }
+    final mcp = integrations['mcp'] as Map<String, dynamic>?;
+    appConnectors.removeWhere((c) => c.id == 'aliyun_bailian_runtime');
+    if (mcp != null) {
+      appConnectors.insert(
+        0,
+        AppConnectorEntry(
+          id: 'aliyun_bailian_runtime',
+          tier: 'cloud',
+          name: '阿里云百炼 AutoMCP',
+          subtitle: mcp['connected'] == true
+              ? '已验证连接 · 检索工具并执行公开资料搜索'
+              : (mcp['error'] ?? '尚未连接，请检查后端配置').toString(),
+          icon: Icons.cloud_outlined,
+          iconBg: SamesoulColors.brandBlue,
+          connected: mcp['connected'] == true,
+        ),
+      );
+    }
+  }
+
+  Future<bool> refreshIntegrations() async {
+    if (integrationsRefreshing) return false;
+    integrationsRefreshing = true;
+    integrationsError = null;
+    notifyListeners();
+    try {
+      if (!backendEnabled) throw StateError('backend disabled');
+      _applyConnectorStatuses(
+        await SamesoulApiClient.fetchIntegrations(backendBaseUrl),
+      );
+      return true;
+    } catch (_) {
+      integrationsError = '无法读取连接状态，请检查后端和网络后重试';
+      applyCloudPcStatus({'connected': false, 'message': '连接状态尚未验证，请刷新重试'});
+      for (final c in appConnectors.where((c) => c.tier == 'cloud')) {
+        c.connected = false;
+        c.statusMessage = '连接状态尚未验证，请刷新重试';
+      }
+      return false;
+    } finally {
+      integrationsRefreshing = false;
+      notifyListeners();
     }
   }
 
@@ -417,6 +573,117 @@ class SamesoulAppState extends ChangeNotifier {
         lastCheckpointId = checkpointHistory.first['checkpoint_id']?.toString();
       }
       notifyListeners();
+    } catch (_) {}
+  }
+
+  ChatMessage _deserializeRemoteChatMessage(Map<String, dynamic> raw) {
+    GeneratedMediaItem? mediaItem;
+    if (raw['generated_media'] is Map<String, dynamic>) {
+      mediaItem = GeneratedMediaItem.fromJson(raw['generated_media'] as Map<String, dynamic>);
+    }
+    AgentTurnTrace? trace;
+    if (raw['trace'] is Map<String, dynamic>) {
+      trace = SamesoulApiClient.parseTraceMap(
+        raw['trace'] as Map<String, dynamic>,
+        fallbackInstruction: (raw['text'] ?? '').toString(),
+      );
+    }
+    final badges = (raw['source_badges'] as List<dynamic>? ?? const [])
+        .map((e) => e.toString())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    return ChatMessage(
+      isUser: raw['is_user'] == true,
+      text: (raw['text'] ?? '').toString(),
+      tag: raw['tag']?.toString(),
+      richWidgetType: raw['rich_widget_type']?.toString(),
+      quotedText: raw['quoted_text']?.toString(),
+      quotedEmoji: raw['quoted_emoji']?.toString(),
+      reactionEmoji: raw['reaction_emoji']?.toString(),
+      isProactivePush: raw['is_proactive_push'] == true,
+      feedbackState: raw['feedback_state']?.toString(),
+      standaloneMedia: mediaItem,
+      agentTrace: trace,
+      sourceBadges: badges,
+    );
+  }
+
+  void _applyRemoteMemoryNotes(List<dynamic> rawNotes, {String? remoteWikiAbout}) {
+    if (remoteWikiAbout != null && remoteWikiAbout.trim().isNotEmpty) {
+      wikiAbout = remoteWikiAbout.trim();
+    }
+    int orderSeed = 300;
+    for (final raw in rawNotes.reversed) {
+      if (raw is! Map<String, dynamic>) continue;
+      final noteId = (raw['id'] ?? '').toString();
+      final rawFolderId = (raw['folder_id'] ?? 'mf_about').toString();
+      final folderName = (raw['folder_name'] ?? '关于我与偏好').toString();
+      final title = (raw['title'] ?? '记忆卡片').toString();
+      final content = (raw['content'] ?? '').toString();
+      final originHint = (raw['origin_hint'] ?? '后端持久化档案').toString();
+      if (noteId.isEmpty || content.trim().isEmpty) continue;
+
+      final targetFolderId = switch (rawFolderId) {
+        'mf_people' => 'mf_about',
+        'mf_matters' || 'mf_docs' => 'mf_journal',
+        _ => rawFolderId,
+      };
+
+      MemoryFolder? folder;
+      for (final f in memoryFolders) {
+        if (f.id == targetFolderId) {
+          folder = f;
+          break;
+        }
+      }
+      if (folder == null) {
+        folder = MemoryFolder(
+          id: targetFolderId,
+          name: folderName,
+          subtitle: '云端同步记忆文件夹',
+          notes: [],
+        );
+        memoryFolders.add(folder);
+      }
+
+      orderSeed += 1;
+      final existingIdx = folder.notes.indexWhere(
+        (n) => n.id == noteId || n.content.trim() == content.trim(),
+      );
+      if (existingIdx >= 0) {
+        final existing = folder.notes[existingIdx];
+        existing.title = title;
+        existing.content = content;
+        existing.updatedLabel = originHint.contains('自动提炼') ? 'AI 自动提炼' : '已同步';
+        existing.updatedOrder = orderSeed;
+      } else {
+        folder.notes.insert(
+          0,
+          MemoryNoteCard(
+            id: noteId,
+            title: title,
+            updatedLabel: originHint.contains('自动提炼') ? 'AI 自动提炼' : '已同步',
+            createdOrder: orderSeed,
+            updatedOrder: orderSeed,
+            originHint: originHint,
+            content: content,
+          ),
+        );
+      }
+    }
+    portraitUpdatedAt = '已与后端实时同步';
+  }
+
+  Future<void> refreshMemoryNotesFromBackend() async {
+    if (!backendEnabled || backendBaseUrl.trim().isEmpty || _videoStateDisposed) return;
+    try {
+      final res = await SamesoulApiClient.fetchMemoryNotes(backendBaseUrl);
+      if (_videoStateDisposed) return;
+      final list = res['memory_notes'] as List<dynamic>?;
+      if (list != null) {
+        _applyRemoteMemoryNotes(list, remoteWikiAbout: res['wiki_about']?.toString());
+        notifyListeners();
+      }
     } catch (_) {}
   }
 
@@ -1890,9 +2157,9 @@ class SamesoulAppState extends ChangeNotifier {
         deviceType: 'cloud_pc',
         title: '云电脑',
         connectTitle: '云电脑沙盒',
-        statusText: '24 小时可用',
-        capabilities: '合上手机后台照常运行定时巡检、深度调研、网页比价与文档生成',
-        connected: true,
+        statusText: '尚未验证 Linux 执行环境',
+        capabilities: '隔离执行 Python、生成网页与报告，查询进度并下载任务文件',
+        connected: false,
         isPrimaryAlwaysOn: true,
       ),
       DeviceNodeItem(
@@ -2128,7 +2395,15 @@ class SamesoulAppState extends ChangeNotifier {
         connected: false,
       ),
 
-      // ================= 云端 · 68（2 个已授权 Gmail / Google 日历 + 可用列表）=================
+      // 云端连接状态只采用服务端真实验证结果。
+      AppConnectorEntry(
+        id: 'cld_amap',
+        tier: 'cloud',
+        name: '高德地图（百炼）',
+        subtitle: '查询真实地点、地址、坐标和出行路线',
+        icon: Icons.map_outlined,
+        iconBg: SamesoulColors.brandBlue,
+      ),
       AppConnectorEntry(
         id: 'cld_gmail',
         tier: 'cloud',
@@ -2137,7 +2412,7 @@ class SamesoulAppState extends ChangeNotifier {
         icon: Icons.mail_rounded,
         iconBg: const Color(0xFFFFFFFF),
         brandKey: 'gmail',
-        connected: true,
+        connected: false,
       ),
       AppConnectorEntry(
         id: 'cld_gcal',
@@ -2147,7 +2422,7 @@ class SamesoulAppState extends ChangeNotifier {
         icon: Icons.calendar_month_rounded,
         iconBg: const Color(0xFFFFFFFF),
         brandKey: 'gcal',
-        connected: true,
+        connected: false,
       ),
       AppConnectorEntry(
         id: 'cld_m365',
@@ -2546,6 +2821,7 @@ class SamesoulAppState extends ChangeNotifier {
     museFeedPosts = [
       MuseFeedPost(
         id: 'mf_1',
+        isExample: true,
         iconEmoji: '🐷',
         iconBg: const Color(0xFFFCE7F3),
         title: '同业活期存款降息，余额宝收益预计再创新低',
@@ -2559,6 +2835,7 @@ class SamesoulAppState extends ChangeNotifier {
       ),
       MuseFeedPost(
         id: 'mf_2',
+        isExample: true,
         iconEmoji: '📥',
         iconBg: const Color(0xFFDBEAFE),
         title: '让我帮你把收件箱分诊，只留下真正要紧的邮件',
@@ -2570,6 +2847,7 @@ class SamesoulAppState extends ChangeNotifier {
       ),
       MuseFeedPost(
         id: 'mf_3',
+        isExample: true,
         iconEmoji: '⚖️',
         iconBg: const Color(0xFFF3F4F6),
         title: '梅奥模型可预测停用 GLP-1 后的体重反弹',
@@ -2588,6 +2866,7 @@ class SamesoulAppState extends ChangeNotifier {
       ),
       MuseFeedPost(
         id: 'mf_4',
+        isExample: true,
         iconEmoji: '📈',
         iconBg: const Color(0xFFEEF2FF),
         title: 'Anthropic 股价首次跌破 83 美元发行价',
@@ -2604,6 +2883,7 @@ class SamesoulAppState extends ChangeNotifier {
       ),
       MuseFeedPost(
         id: 'mf_5',
+        isExample: true,
         iconEmoji: '🛡️',
         iconBg: const Color(0xFFECFDF5),
         title: 'Hermes 默认先审，OpenClaw 默认放行',
@@ -2614,6 +2894,7 @@ class SamesoulAppState extends ChangeNotifier {
       ),
       MuseFeedPost(
         id: 'mf_6',
+        isExample: true,
         iconEmoji: '🍞',
         iconBg: const Color(0xFFFEF3C7),
         title: '冻过的白面包再烤，升糖更慢',
@@ -3072,58 +3353,7 @@ class SamesoulAppState extends ChangeNotifier {
       ),
     ];
 
-    skillsMarket = [
-      SkillMarketItem(
-        id: 'sk_wx',
-        slug: 'wechat-forward-parser',
-        title: '微信合并转发提炼',
-        triggerDesc: '转发群消息、语音或发票时，自动提取承诺账本与人物页近况。',
-        scopeLock: '工作与生活联系人、承诺账本',
-        icon: Icons.chat_bubble_outline_rounded,
-        iconColor: const Color(0xFF16A34A),
-        authorized: true,
-      ),
-      SkillMarketItem(
-        id: 'sk_rem',
-        slug: 'samesoul-promise-ledger',
-        title: '口头承诺双向识别',
-        triggerDesc: '从随身记录与聊天中识别「我答应别人的」与「别人答应我的」并跟踪闭环。',
-        scopeLock: '随身记录摘要、系统日历',
-        icon: Icons.handshake_outlined,
-        iconColor: const Color(0xFFD97706),
-        authorized: true,
-      ),
-      SkillMarketItem(
-        id: 'sk_shop',
-        slug: 'shopping-comparison',
-        title: '全网比价与真降价监控',
-        triggerDesc: '对比淘宝/天猫、京东参数与历史低价曲线，过滤先涨后降假促销。',
-        scopeLock: '消费偏好（不读通讯录与日历）',
-        icon: Icons.sell_outlined,
-        iconColor: const Color(0xFFEA580C),
-        authorized: true,
-      ),
-      SkillMarketItem(
-        id: 'sk_sheet',
-        slug: 'spreadsheet-analyst',
-        title: '表格整理与数据归因',
-        triggerDesc: '解析上传的 Excel / CSV 数据表，生成留存漏斗归因与汇报要点。',
-        scopeLock: '仅限资料库内指定表格',
-        icon: Icons.table_chart_outlined,
-        iconColor: const Color(0xFF0D9488),
-        authorized: true,
-      ),
-      SkillMarketItem(
-        id: 'sk_lark',
-        slug: 'lark-feishu-sync',
-        title: '飞书云文档与多维表格协同',
-        triggerDesc: '点名飞书文档时自动同步项目说明与截止日。',
-        scopeLock: '需先在连接中心授权飞书',
-        icon: Icons.menu_book_outlined,
-        iconColor: const Color(0xFF0284C7),
-        authorized: false,
-      ),
-    ];
+    skillsMarket = [];
 
     rules = [
       RuleItem(title: '客户回复 → 立刻告诉我', source: '对话里说的', category: 'user'),
@@ -3238,25 +3468,11 @@ class SamesoulAppState extends ChangeNotifier {
     if (trimmed.isEmpty) return;
     quickAlertMessages.add(ChatMessage(isUser: true, text: trimmed));
     if (trimmed.toLowerCase().contains('skill') || trimmed.contains('技能') || trimmed.contains('导入')) {
-      skillsMarket.insert(
-        0,
-        SkillMarketItem(
-          id: 'sk_${DateTime.now().millisecondsSinceEpoch}',
-          slug: 'custom-imported-skill',
-          title: '对话导入：行业动态深度提炼器',
-          triggerDesc: '通过对话一键导入并挂载最小记忆隔离锁。',
-          scopeLock: '仅读取公开订阅与资料库',
-          icon: Icons.auto_fix_high_rounded,
-          iconColor: SamesoulColors.brandBlue,
-          isOfficial: false,
-          authorized: true,
-        ),
-      );
       quickAlertMessages.add(
         ChatMessage(
           isUser: false,
-          tag: '技能已导入 · 🔒 记忆范围锁已启用',
-          text: '已为你解析并安装该技能！可在「我的 → 能力中心」随时管理开关。',
+          tag: '技能创建入口',
+          text: '请到「技能」中填写工作流或导入完整 SKILL.md，保存成功后才会加入助理的可用技能。',
           actionLabel: '去能力中心查看',
           actionRoute: 'me_cap',
         ),
@@ -3475,24 +3691,6 @@ class SamesoulAppState extends ChangeNotifier {
     );
     chatMessages.add(userMsg);
 
-    // 若用户输入导入 skill 指令，同步将技能注册到能力工作台
-    if (trimmed.toLowerCase().contains('skill') || trimmed.contains('技能')) {
-      skillsMarket.insert(
-        0,
-        SkillMarketItem(
-          id: 'sk_${DateTime.now().millisecondsSinceEpoch}',
-          slug: 'chat-imported-skill',
-          title: '对话导入：$trimmed',
-          triggerDesc: '由对话创建，已自动挂载最小记忆可见范围锁。',
-          scopeLock: '仅限当前授权上下文',
-          icon: Icons.extension_outlined,
-          iconColor: SamesoulColors.brandBlue,
-          isOfficial: false,
-          authorized: true,
-        ),
-      );
-    }
-
     ChatMessage activePlaceholder = ChatMessage(
       isUser: false,
       text: '',
@@ -3565,26 +3763,7 @@ class SamesoulAppState extends ChangeNotifier {
           standaloneMedia: result.generatedMedia,
         ),
       );
-      if (result.generatedMedia!.isVideo) {
-        final shortBase = result.generatedMedia!.title
-            .replaceAll(RegExp(r'^(AI 短视频 · |古装)'), '')
-            .split('·')
-            .first
-            .trim();
-        final mp4Name = '${shortBase.isEmpty ? "视频成片" : shortBase}.mp4';
-        chatMessages.add(
-          ChatMessage(
-            isUser: false,
-            text: '',
-            fileAttachment: ChatFileCardAttachment(
-              fileName: mp4Name,
-              sizeLabel: '67 KB',
-              extension: 'MP4',
-              linkedMedia: result.generatedMedia,
-            ),
-          ),
-        );
-      }
+      _addPlayableVideoAttachment(result.generatedMedia!);
       if (result.followUpBubbleText != null && result.followUpBubbleText!.isNotEmpty) {
         chatMessages.add(
           ChatMessage(
@@ -3724,15 +3903,77 @@ class SamesoulAppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _addPlayableVideoAttachment(GeneratedMediaItem item) {
+    if (!item.hasPlayableVideoUrl || chatMessages.any((m) => m.fileAttachment?.linkedMedia?.id == item.id)) return;
+    final cardIndex = chatMessages.indexWhere((m) => m.standaloneMedia?.id == item.id);
+    if (cardIndex < 0) return;
+    final baseName = item.title.replaceAll(RegExp(r'^(AI 短视频 · |古装)'), '').split('·').first.trim();
+    chatMessages.insert(cardIndex + 1, ChatMessage(
+      isUser: false, text: '',
+      fileAttachment: ChatFileCardAttachment(
+        fileName: '${baseName.isEmpty ? "视频成片" : baseName}.mp4',
+        sizeLabel: '${item.resolution ?? "720p"} · ${item.durationSeconds} 秒',
+        extension: 'MP4', linkedMedia: item,
+      ),
+    ));
+  }
+
   final Set<String> _pollingVideoTasks = <String>{};
+  final Map<String, Timer> _videoTaskTimers = <String, Timer>{};
+  final Set<String> cancellingVideoTasks = <String>{};
+  bool _videoStateDisposed = false;
+
+  @override
+  void dispose() {
+    _videoStateDisposed = true;
+    for (final timer in _videoTaskTimers.values) { timer.cancel(); }
+    _videoTaskTimers.clear();
+    _pollingVideoTasks.clear();
+    super.dispose();
+  }
+
+  Future<String> cancelVideoTask(GeneratedMediaItem item) async {
+    final tid = item.taskId;
+    if (tid == null || tid.isEmpty) return '任务缺少编号，无法取消。';
+    if (!backendEnabled || backendBaseUrl.trim().isEmpty) return '请连接后端后再取消任务。';
+    if (!cancellingVideoTasks.add(tid)) return '正在确认取消结果，请稍候。';
+    notifyListeners();
+    try {
+      final result = await SamesoulApiClient.cancelVideoTask(baseUrl: backendBaseUrl, taskId: tid);
+      if (_videoStateDisposed) return '页面已关闭。';
+      final task = result['task'] as Map<String, dynamic>;
+      final status = (task['status'] ?? item.status).toString();
+      final updated = item.copyWith(
+        status: status, networkUrl: task['video_url']?.toString(),
+        lastFrameUrl: task['last_frame_url']?.toString(),
+        errorMessage: task['error_message']?.toString(),
+        createdTime: status == 'cancelled' ? '已取消排队' : item.createdTime,
+      );
+      replaceGeneratedMediaItem(updated);
+      if (!updated.isPendingTask) {
+        _videoTaskTimers.remove(tid)?.cancel();
+        _pollingVideoTasks.remove(tid);
+      }
+      return (result['message'] ?? '任务状态已刷新。').toString();
+    } catch (_) {
+      return '暂未确认取消成功，请刷新任务状态后再试。';
+    } finally {
+      cancellingVideoTasks.remove(tid);
+      if (!_videoStateDisposed) notifyListeners();
+    }
+  }
 
   void replaceGeneratedMediaItem(GeneratedMediaItem updated) {
+    if (_videoStateDisposed) return;
+    // 已确认取消后，不接收并发轮询晚到的排队/运行旧状态。
+    if (updated.isPendingTask && generatedMediaItems.any((m) => m.id == updated.id && m.status == 'cancelled')) return;
     for (int i = 0; i < generatedMediaItems.length; i++) {
       final cur = generatedMediaItems[i];
       if (cur.id == updated.id || (updated.taskId != null && cur.taskId == updated.taskId)) {
         generatedMediaItems[i] = updated;
       }
     }
+    _addPlayableVideoAttachment(updated);
     for (final msg in chatMessages) {
       if (msg.standaloneMedia != null &&
           (msg.standaloneMedia!.id == updated.id ||
@@ -3760,11 +4001,12 @@ class SamesoulAppState extends ChangeNotifier {
 
     GeneratedMediaItem current = initialItem;
     int ticks = 0;
-    Timer.periodic(const Duration(seconds: 4), (timer) async {
+    _videoTaskTimers[tid] = Timer.periodic(const Duration(seconds: 4), (timer) async {
       ticks += 1;
       if (ticks > 240 || !backendEnabled || backendBaseUrl.trim().isEmpty) {
         timer.cancel();
         _pollingVideoTasks.remove(tid);
+        _videoTaskTimers.remove(tid);
         return;
       }
       try {
@@ -3796,9 +4038,10 @@ class SamesoulAppState extends ChangeNotifier {
         );
         replaceGeneratedMediaItem(current);
 
-        if (status == 'succeeded' || status == 'failed' || status == 'expired') {
+        if (status == 'succeeded' || status == 'failed' || status == 'expired' || status == 'cancelled') {
           timer.cancel();
           _pollingVideoTasks.remove(tid);
+          _videoTaskTimers.remove(tid);
         }
       } catch (_) {}
     });
@@ -3888,23 +4131,11 @@ class SamesoulAppState extends ChangeNotifier {
       leadMsg
         ..text = err != null && err.isNotEmpty
             ? '任务提示：$err'
-            : '已提交 Seedance 2.5 ($modeLabel · ${mediaItem.resolution} · ${generateAudio ? "有声双声道" : "无声"})，渲染完成后下方卡片会自动播放：'
+            : '已提交 Seedance 2.5 ($modeLabel · ${mediaItem.resolution} · ${generateAudio ? "有声双声道" : "无声"})，完成后可在下方卡片播放和下载：'
         ..isPendingThinking = false;
 
       chatMessages.add(ChatMessage(isUser: false, text: '', standaloneMedia: mediaItem));
-      final baseName = shortTitle.length > 8 ? shortTitle.substring(0, 8) : shortTitle;
-      chatMessages.add(
-        ChatMessage(
-          isUser: false,
-          text: '',
-          fileAttachment: ChatFileCardAttachment(
-            fileName: '$baseName.mp4',
-            sizeLabel: '${mediaItem.resolution ?? "720p"} · 渲染中',
-            extension: 'MP4',
-            linkedMedia: mediaItem,
-          ),
-        ),
-      );
+      _addPlayableVideoAttachment(mediaItem);
       notifyListeners();
 
       if (mediaItem.isPendingTask) {
@@ -4349,6 +4580,11 @@ class SamesoulAppState extends ChangeNotifier {
         f.notes.removeWhere((n) => n.id == noteId);
       }
     }
+    if (backendEnabled && backendBaseUrl.trim().isNotEmpty) {
+      unawaited(
+        SamesoulApiClient.deleteMemoryNoteRemote(backendBaseUrl, noteId).catchError((_) => <String, dynamic>{}),
+      );
+    }
     notifyListeners();
   }
 
@@ -4367,21 +4603,46 @@ class SamesoulAppState extends ChangeNotifier {
   }
 
   void addNoteToFolder(String folderId, String title, String content) {
+    final cleanTitle = title.trim().isEmpty ? '新建记忆卡片' : title.trim();
+    final cleanContent = content.trim().isEmpty ? '已存入记忆文件夹，实时参与上下文召回。' : content.trim();
+    String folderName = '关于我与偏好';
+    final tempId = 'mn_${DateTime.now().millisecondsSinceEpoch}';
     for (final f in memoryFolders) {
       if (f.id == folderId) {
+        folderName = f.name;
         f.notes.insert(
           0,
           MemoryNoteCard(
-            id: 'mn_${DateTime.now().millisecondsSinceEpoch}',
-            title: title.trim().isEmpty ? '新建记忆卡片' : title.trim(),
+            id: tempId,
+            title: cleanTitle,
             updatedLabel: '刚刚添加',
             createdOrder: 100,
             updatedOrder: 100,
             originHint: '手动补充或对话输入',
-            content: content.trim().isEmpty ? '已存入记忆文件夹，实时参与上下文召回。' : content.trim(),
+            content: cleanContent,
           ),
         );
       }
+    }
+    if (backendEnabled && backendBaseUrl.trim().isNotEmpty) {
+      unawaited(
+        SamesoulApiClient.createMemoryNote(
+          backendBaseUrl,
+          folderId: folderId,
+          folderName: folderName,
+          title: cleanTitle,
+          content: cleanContent,
+        ).then((res) {
+          final realId = res['id']?.toString();
+          if (realId != null && realId.isNotEmpty) {
+            for (final f in memoryFolders) {
+              for (final n in f.notes) {
+                if (n.id == tempId) n.id = realId;
+              }
+            }
+          }
+        }).catchError((_) {}),
+      );
     }
     portraitUpdatedAt = '刚刚更新';
     intimacyScore += 2;
@@ -4400,6 +4661,16 @@ class SamesoulAppState extends ChangeNotifier {
           }
         }
       }
+    }
+    if (backendEnabled && backendBaseUrl.trim().isNotEmpty) {
+      unawaited(
+        SamesoulApiClient.updateMemoryNoteRemote(
+          backendBaseUrl,
+          noteId,
+          title: title.trim().isEmpty ? null : title.trim(),
+          content: content.trim().isEmpty ? null : content.trim(),
+        ).catchError((_) => <String, dynamic>{}),
+      );
     }
     notifyListeners();
   }
@@ -4453,9 +4724,69 @@ class SamesoulAppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void toggleAppConnector(String id) {
-    for (final c in appConnectors) {
-      if (c.id == id) {
+  final Set<String> _verifyingConnectors = {};
+
+  Future<String> toggleAppConnector(String id) async {
+    if (!_verifyingConnectors.add(id)) return '正在验证连接，请稍候';
+    try {
+      if (id == 'aliyun_bailian_runtime') {
+        for (final c in appConnectors.where((c) => c.id == id)) {
+          c.connected = false;
+          c.statusMessage = '正在重新验证百炼连接…';
+          notifyListeners();
+          try {
+            final result = await SamesoulApiClient.verifyConnector(
+              backendBaseUrl,
+              id,
+            );
+            c.connected = result['connected'] == true;
+            c.statusMessage = c.connected
+                ? '百炼 AutoMCP 连接已验证'
+                : (result['error'] ?? '百炼连接验证失败，请检查后端和网络').toString();
+          } catch (_) {
+            c.statusMessage = '百炼连接验证失败，请检查后端和网络';
+          }
+          notifyListeners();
+          return c.statusMessage!;
+        }
+        return '连接器不存在，请刷新连接状态';
+      }
+      for (final c in appConnectors.where((c) => c.id == id)) {
+        if (c.tier == 'cloud') {
+          if (id == 'cld_lark' && !c.connected) {
+            final uri = Uri.parse(
+              '${backendBaseUrl.replaceAll(RegExp(r'/+$'), '')}/v1/connectors/cld_lark/authorize',
+            );
+            try {
+              if (await launchUrl(
+                uri,
+                mode: LaunchMode.externalApplication,
+                webOnlyWindowName: '_self',
+              )) {
+                return '已打开飞书授权页，请由本人确认权限后返回';
+              }
+            } catch (_) {
+              // 未安装浏览器或系统拒绝打开时不伪造授权成功。
+            }
+            return '无法打开飞书授权页，请在本机浏览器打开后端的飞书授权入口';
+          }
+          c.connected = false;
+          c.statusMessage = '正在验证真实调用权限…';
+          notifyListeners();
+          try {
+            final result = await SamesoulApiClient.verifyConnector(
+              backendBaseUrl,
+              id,
+            );
+            c.connected = result['connected'] == true;
+            c.statusMessage =
+                (result['error'] ?? result['message'] ?? '尚未完成真实授权').toString();
+          } catch (_) {
+            c.statusMessage = '尚未完成真实授权，请检查服务端授权配置和网络';
+          }
+          notifyListeners();
+          return c.statusMessage!;
+        }
         c.connected = !c.connected;
         if (c.connected) {
           intimacyScore += 20;
@@ -4465,9 +4796,13 @@ class SamesoulAppState extends ChangeNotifier {
             }
           }
         }
+        notifyListeners();
+        return c.connected ? '已连接「${c.name}」' : '已断开「${c.name}」';
       }
+      return '连接器不存在';
+    } finally {
+      _verifyingConnectors.remove(id);
     }
-    notifyListeners();
   }
 
   void toggleChatChannel(String name) {
@@ -4754,30 +5089,123 @@ class SamesoulAppState extends ChangeNotifier {
     return true;
   }
 
-  void toggleSkillAuthorized(String id) {
-    for (final s in skillsMarket) {
-      if (s.id == id) s.authorized = !s.authorized;
+  int _skillRevision = 0;
+  bool skillsLoading = false;
+  String? skillsError;
+  final Set<String> _savingSkills = {};
+  bool isSkillSaving(String id) => _savingSkills.contains(id);
+
+  SkillMarketItem _skillFromRaw(dynamic raw) => SkillMarketItem(
+    id: 'runtime_${raw['id']}',
+    slug: raw['id'].toString(),
+    title: (raw['source']?['title'] ?? raw['name']).toString(),
+    triggerDesc:
+        '${raw['description'] ?? ''}'
+        '${(raw['missing_dependencies'] as List<dynamic>? ?? const []).isEmpty ? '' : '\n部分依赖未安装，仅使用现有工具能力'}',
+    scopeLock: '本次对话与已连接工具',
+    icon: Icons.extension_outlined,
+    iconColor: SamesoulColors.brandBlue,
+    isOfficial: raw['source']?['is_official'] == true,
+    originLabel: raw['source']?['origin'] == 'user'
+        ? '自定义'
+        : (raw['source']?['is_official'] == true ? '官方技能' : '已安装技能'),
+    authorized: raw['authorized'] == true,
+  );
+
+  void _applySkills(List<dynamic> installed) {
+    skillsMarket = [for (final raw in installed) _skillFromRaw(raw)];
+    skillsError = installed
+        .map((raw) => raw['state_error'])
+        .whereType<String>()
+        .firstOrNull;
+  }
+
+  Future<void> refreshSkills() async {
+    if (skillsLoading) return;
+    final revision = _skillRevision;
+    skillsLoading = true;
+    skillsError = null;
+    notifyListeners();
+    try {
+      if (!backendEnabled) throw StateError('backend disabled');
+      final data = await SamesoulApiClient.fetchSkills(backendBaseUrl);
+      if (revision == _skillRevision) {
+        _applySkills(data['skills'] as List<dynamic>? ?? const []);
+      }
+    } catch (error) {
+      skillsError = SamesoulApiClient.integrationError(error);
+    } finally {
+      skillsLoading = false;
+      notifyListeners();
     }
+  }
+
+  Future<String> toggleSkillAuthorized(String id) async {
+    final items = skillsMarket.where((s) => s.id == id).toList();
+    if (items.isEmpty) return '技能不存在，请刷新后重试';
+    if (!_savingSkills.add(id)) return '正在保存技能设置，请稍候';
+    final skill = items.first;
+    notifyListeners();
+    try {
+      if (!backendEnabled) throw StateError('backend disabled');
+      final data = await SamesoulApiClient.setSkillAuthorized(
+        backendBaseUrl,
+        skill.slug,
+        !skill.authorized,
+      );
+      final updated = data['skill'] as Map<String, dynamic>;
+      _skillRevision++;
+      // 服务端确认后才变更开关；页面重载后仍以持久化状态为准。
+      for (final current in skillsMarket.where((s) => s.slug == skill.slug)) {
+        current.authorized = updated['authorized'] == true;
+      }
+      skillsError = null;
+      return updated['authorized'] == true
+          ? '已启用技能「${skill.title}」'
+          : '已停用技能「${skill.title}」';
+    } catch (error) {
+      skillsError = SamesoulApiClient.integrationError(error);
+      return skillsError!;
+    } finally {
+      _savingSkills.remove(id);
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> skillDetail(String slug) =>
+      SamesoulApiClient.fetchSkillDetail(backendBaseUrl, slug);
+
+  void _saveCreatedSkill(Map<String, dynamic> data) {
+    _skillRevision++;
+    final skill = _skillFromRaw(data['skill']);
+    skillsMarket.removeWhere((item) => item.slug == skill.slug);
+    skillsMarket.insert(0, skill);
+    skillsError = null;
     notifyListeners();
   }
 
-  void addNewSkill({required String slug, required String title, required String desc, bool isOfficial = false}) {
-    if (title.trim().isEmpty) return;
-    skillsMarket.insert(
-      0,
-      SkillMarketItem(
-        id: 'sk_${DateTime.now().millisecondsSinceEpoch}',
-        slug: slug.trim().isEmpty ? 'custom-skill' : slug.trim(),
-        title: title.trim(),
-        triggerDesc: desc.trim().isEmpty ? '一句话或定时触发，默认挂载最小记忆可见锁。' : desc.trim(),
-        scopeLock: '仅限触发授权范围',
-        icon: Icons.extension_outlined,
-        iconColor: SamesoulColors.brandBlue,
-        isOfficial: isOfficial,
-        authorized: true,
-      ),
+  Future<void> addNewSkill({
+    required String slug,
+    required String title,
+    required String desc,
+    required String instructions,
+  }) async {
+    if (!backendEnabled) throw StateError('backend disabled');
+    final data = await SamesoulApiClient.createSkill(
+      backendBaseUrl,
+      name: slug.trim(),
+      title: title.trim(),
+      description: desc.trim(),
+      instructions: instructions.trim(),
     );
-    notifyListeners();
+    _saveCreatedSkill(data);
+  }
+
+  Future<void> importSkill(String markdown) async {
+    if (!backendEnabled) throw StateError('backend disabled');
+    _saveCreatedSkill(
+      await SamesoulApiClient.importSkill(backendBaseUrl, markdown),
+    );
   }
 
   void toggleRule(int index) {

@@ -3,6 +3,7 @@ import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
 import 'me_screens.dart';
+import '../personal/personal_features_screen.dart';
 
 /// 二级页：《家庭空间》（家庭成员绑定、家人之间捎话与健康/近况逐项授权、家庭共享提醒、客厅声纹音箱联动）
 class FamilySpaceScreen extends StatelessWidget {
@@ -372,14 +373,10 @@ class FamilySpaceScreen extends StatelessWidget {
                       ),
                       GestureDetector(
                         onTap: () {
-                          state.toggleFamilyMemberPermission(member.id, 'voiceprint');
-                          showSamesoulToast(
-                            context,
-                            member.voiceprintBound ? '已激活「${member.name}」端侧声纹识别' : '已暂停「${member.name}」声纹识别',
-                          );
+                          Navigator.of(context).push(MaterialPageRoute(builder: (_) => PersonalFeaturesScreen(baseUrl: state.backendBaseUrl, initialIndex: 2)));
                         },
                         child: SamesoulBadge(
-                          member.voiceprintBound ? '🎙️ 声纹已绑' : '+ 录声纹',
+                          '管理声纹',
                           bg: member.voiceprintBound ? SamesoulColors.okBg : const Color(0xFFF1F5F9),
                           fg: member.voiceprintBound ? SamesoulColors.memoryGreen : SamesoulColors.secondaryInk,
                         ),

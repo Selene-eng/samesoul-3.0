@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from uuid import uuid4
 import json
 import threading
 import time
+from urllib.parse import quote
 from typing import Any
 import httpx
 from sqlalchemy import select
@@ -16,6 +18,11 @@ from app.services.seedance_validator import SeedanceValidationError, normalize_s
 
 _ACTIVE_POLLERS: set[str] = set()
 _POLLER_LOCK = threading.Lock()
+_CANCEL_LOCK = threading.Lock()
+
+
+class VideoTaskCancellationError(RuntimeError):
+    pass
 
 
 def _utc_now() -> datetime:
@@ -23,11 +30,13 @@ def _utc_now() -> datetime:
 
 
 def resolve_ark_api_key(override_key: str | None = None) -> str:
-    return (override_key or settings.ark_api_key or settings.llm_api_key or "").strip()
+    return (override_key or settings.ark_api_key or "").strip()
 
 
 def _friendly_ark_error(raw_err: str) -> str:
     lower = raw_err.lower()
+    if any(k in lower for k in ("unexpected_eof", "ssl:", "ssl handshake", "connection reset", "connection refused")):
+        return "连接视频服务时中断，未能取得任务编号。请稍后重试；如果持续出现，请检查本机网络或代理。"
     if any(k in raw_err for k in ("人脸", "肖像")) or any(k in lower for k in ("portrait", "face")):
         return "火山方舟合规限制：Seedance 2.5/2.0 不支持直接上传未授权真人人脸参考图或视频，请改用虚拟形象、风景器物图或纯文本提示词。"
     if any(k in lower for k in ("modelnotopen", "notactivated", "not open")):
@@ -38,8 +47,9 @@ def _friendly_ark_error(raw_err: str) -> str:
 
 
 def _ark_http_client(timeout: float = 20.0) -> httpx.Client:
-    """火山方舟与北京 TOS 均位于国内骨干网，设置 trust_env=False 直连避免走本地代理端口卡顿。"""
-    return httpx.Client(timeout=timeout, follow_redirects=True, trust_env=False)
+    """直连服务；只在建连失败时重试一次，不重试已发送的生成请求。"""
+    return httpx.Client(timeout=timeout, follow_redirects=True, trust_env=False,
+                        transport=httpx.HTTPTransport(retries=1, trust_env=False))
 
 
 def _download_to_media_store(url: str, subdir: str, filename: str) -> str | None:
@@ -86,6 +96,8 @@ def _sync_ark_task_dict_to_db(
     ark_data: dict[str, Any],
 ) -> None:
     status = str(ark_data.get("status") or task_rec.status).lower()
+    if task_rec.status == "cancelled" and status in ("queued", "running"):
+        return  # 取消确认后，忽略并发轮询先发后到的旧状态。
     task_rec.status = status
     task_rec.updated_at = _utc_now()
 
@@ -112,6 +124,14 @@ def _sync_ark_task_dict_to_db(
         content_obj = ark_data.get("content") or {}
         remote_vid = content_obj.get("video_url") or content_obj.get("file_url")
         remote_lf = content_obj.get("last_frame_url")
+        if not remote_vid or not str(remote_vid).startswith(("https://", "http://")):
+            task_rec.status = "failed"
+            task_rec.error_message = "视频服务返回完成，但未提供可播放的视频地址。"
+            if media_rec is not None:
+                media_rec.status = "failed"
+                media_rec.error_message = task_rec.error_message
+            db.commit()
+            return
         need_bg_cache = False
         ext = "mov" if task_rec.output_format == "mov" else "mp4"
         if remote_vid:
@@ -141,6 +161,10 @@ def _sync_ark_task_dict_to_db(
                 daemon=True,
             ).start()
         return
+    elif status == "cancelled":
+        if media_rec is not None:
+            media_rec.status = "cancelled"
+            media_rec.created_label = "已取消排队"
     elif status in ("failed", "expired"):
         err_obj = ark_data.get("error")
         err_str = (
@@ -185,7 +209,7 @@ def _poll_ark_video_task_worker(local_task_id: str, ark_task_id: str, api_key: s
                 if rec is None:
                     return
                 _sync_ark_task_dict_to_db(db, rec, ark_data)
-                if rec.status in ("succeeded", "failed", "expired"):
+                if rec.status in ("succeeded", "failed", "expired", "cancelled"):
                     return
     finally:
         with _POLLER_LOCK:
@@ -285,7 +309,7 @@ def submit_seedance_video_task(
     2. 自动按模型优先级链调用 `POST /contents/generations/tasks`；
     3. 持久化任务表与影音库记录，并启动后台非阻塞轮询下载器。
     """
-    ts = int(time.time() * 1000)
+    ts = uuid4().hex
     local_task_id = f"vtask_{ts}"
     media_id = f"med_{ts}"
 
@@ -338,7 +362,7 @@ def submit_seedance_video_task(
     )
 
     ark_task_id: str | None = None
-    last_error: str | None = None
+    last_error: str | None = None if api_key else "视频生成服务尚未配置：请设置火山方舟 ARK_API_KEY 后重试。"
 
     if api_key:
         create_url = f"{settings.ark_base_url.rstrip('/')}/contents/generations/tasks"
@@ -376,6 +400,9 @@ def submit_seedance_video_task(
                 if resp.status_code in (200, 201):
                     resp_json = resp.json()
                     ark_task_id = str(resp_json.get("id") or "").strip() or None
+                    if not ark_task_id:
+                        last_error = "视频服务未返回任务编号，提交未成功。"
+                        break
                     chosen_model = cand_model
                     chosen_payload = cand_payload
                     inferred_mode = cand_mode
@@ -392,12 +419,20 @@ def submit_seedance_video_task(
                 break
             except SeedanceValidationError:
                 raise
+            except httpx.ConnectError as exc:
+                last_error = _friendly_ark_error(str(exc))
+                if last_error == str(exc)[:260]:
+                    last_error = "暂时无法连接视频服务，未能取得任务编号。请检查网络后重试。"
+                break
+            except (httpx.ReadTimeout, httpx.ReadError, httpx.RemoteProtocolError):
+                last_error = "视频服务响应中断，暂未确认提交结果。请先检查服务商任务列表，避免重复生成。"
+                break
             except Exception as exc:
-                last_error = str(exc)
+                last_error = _friendly_ark_error(str(exc))
                 break
 
     display_prompt = prompt.strip() or (f"样片转正式片 ({draft_task_id})" if draft_task_id else "Seedance 视频创作")
-    init_status = "queued" if ark_task_id else ("failed" if last_error else "succeeded")
+    init_status = "queued" if ark_task_id else "failed"
 
     task_rec = VideoGenerationTaskRecord(
         id=local_task_id,
@@ -429,13 +464,13 @@ def submit_seedance_video_task(
         network_url=None,
         task_id=local_task_id,
         ark_task_id=ark_task_id,
-        status=init_status if ark_task_id else "succeeded",
+        status=init_status,
         is_draft=task_rec.is_draft,
         has_audio=task_rec.generate_audio,
         ratio=task_rec.ratio,
         resolution=task_rec.resolution,
         error_message=last_error,
-        created_label="生成中 · Seedance 2.5" if ark_task_id else "刚刚 · 本地预览兜底",
+        created_label="视频排队中" if ark_task_id else "视频提交失败",
     )
 
     db.add(task_rec)
@@ -487,6 +522,61 @@ def apply_ark_webhook_payload(db: Session, payload: dict[str, Any]) -> bool:
         return False
     _sync_ark_task_dict_to_db(db, rec, payload)
     return True
+
+
+def cancel_seedance_video_task(db: Session, task_id: str) -> tuple[VideoGenerationTaskRecord, bool, str]:
+    """仅取消仍在排队的任务，确认 cancelled 后才更新本地；不主动删除终态记录。
+
+    官方 DELETE 在 queued 时取消，在终态时删除记录，因此必须先向服务商查最新状态。
+    串行化取消请求，避免连续点击对同一已取消任务再次执行 DELETE。
+    """
+    with _CANCEL_LOCK:
+        rec = db.get(VideoGenerationTaskRecord, task_id)
+        if rec is None:
+            raise LookupError("视频任务不存在。")
+        db.refresh(rec)
+
+        def outcome() -> tuple[VideoGenerationTaskRecord, bool, str]:
+            if rec.status == "cancelled":
+                return rec, True, "视频已取消排队。"
+            if rec.status == "running":
+                return rec, False, "视频已开始生成，当前视频服务不支持中途取消。"
+            if rec.status == "succeeded":
+                return rec, False, "视频已生成完成，成片已保留。"
+            return rec, False, "视频任务已结束，无需取消。"
+
+        if rec.status not in ("queued", "running"):
+            return outcome()
+        if not rec.ark_task_id:
+            raise VideoTaskCancellationError("该任务没有服务商任务编号，无法确认取消结果。")
+        api_key = resolve_ark_api_key()
+        if not api_key:
+            raise VideoTaskCancellationError("视频服务未配置，无法发送取消请求。")
+        url = f"{settings.ark_base_url.rstrip('/')}/contents/generations/tasks/{quote(rec.ark_task_id, safe='')}"
+        headers = {"Authorization": f"Bearer {api_key}"}
+        try:
+            with _ark_http_client(timeout=12.0) as client:
+                before = client.get(url, headers=headers)
+                before.raise_for_status()
+                before_data = before.json()
+                if not isinstance(before_data, dict) or before_data.get("status") not in ("queued", "running", "succeeded", "failed", "expired", "cancelled"):
+                    raise ValueError("无法确认服务商当前状态")
+                _sync_ark_task_dict_to_db(db, rec, before_data)
+                if rec.status != "queued":
+                    return outcome()
+                deleted = client.delete(url, headers=headers)
+                # 无论取消响应是否成功，均重新查询；任务可能在请求途中转成 running。
+                after = client.get(url, headers=headers)
+                after.raise_for_status()
+                _sync_ark_task_dict_to_db(db, rec, after.json())
+                if rec.status == "cancelled":
+                    return outcome()
+                if rec.status != "queued":
+                    return outcome()
+                deleted.raise_for_status()
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
+            raise VideoTaskCancellationError("暂未确认取消成功，请刷新任务状态后再试。") from exc
+        return rec, False, "取消请求已发送，服务商尚未确认，任务仍在排队。"
 
 
 def generate_seedream_image(prompt: str, override_api_key: str | None = None) -> str | None:

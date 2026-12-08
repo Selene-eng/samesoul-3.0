@@ -1,8 +1,11 @@
 from app.services.djh2_model_router import (
     _build_request_body,
+    _record_failure,
     build_candidate_specs,
     classify_route_category,
+    get_router_health_snapshot,
     ranked_models_for_category,
+    reset_router_health_for_tests,
     resolve_provider_spec,
 )
 
@@ -41,14 +44,29 @@ def test_moonshot_and_ark_request_body_rules():
         assert "temperature" in body
 
 
-def test_candidate_specs_respect_strong_model_and_custom_override():
-    cands = build_candidate_specs("订个票", requested_model="auto")
-    if cands:
-        assert cands[0].model_id == "kimi-k3.1-pro"
-        # 应包含多厂商跨通道容灾候选
-        providers = {c.provider_name for c in cands}
+def test_candidate_specs_latency_routing_and_circuit_breaker():
+    reset_router_health_for_tests()
+    # 高频短对话优先低延迟极速模型，debug 代码排障优先 kimi-k3.1-pro
+    fast_cands = build_candidate_specs("订个票", requested_model="auto")
+    if fast_cands:
+        assert fast_cands[0].model_id == "deepseek-v4.1-flash"
+        providers = {c.provider_name for c in fast_cands}
         assert len(providers) >= 2
 
+    debug_cands = build_candidate_specs("帮我排查这个 Python traceback 报错", requested_model="auto")
+    if debug_cands:
+        assert debug_cands[0].model_id == "kimi-k3.1-pro"
+
+    # 模拟首候选 429 限流失败后自动进入冷却池，下一次路由 0ms 跳过故障模型
+    if fast_cands and len(fast_cands) >= 2:
+        first_id = fast_cands[0].model_id
+        _record_failure(first_id, "rate_limit_exceeded", status_code=429)
+        snap = get_router_health_snapshot()
+        assert snap[first_id]["in_cooldown"] is True
+        rerouted = build_candidate_specs("订个票", requested_model="auto")
+        assert rerouted[0].model_id != first_id
+
+    reset_router_health_for_tests()
     custom = build_candidate_specs(
         "你好",
         requested_model="qwen-plus",

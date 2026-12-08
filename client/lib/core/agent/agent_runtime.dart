@@ -4,6 +4,7 @@ import '../network/samesoul_api_client.dart';
 import '../state/app_state.dart';
 import '../utils/live_weather_client.dart';
 import '../utils/phone_reminder_bridge.dart';
+import 'video_intent.dart';
 import 'http_post_stub.dart'
     if (dart.library.js_interop) 'http_post_web.dart'
     if (dart.library.io) 'http_post_io.dart';
@@ -119,10 +120,31 @@ class SamesoulAgentRuntime {
         state.lastCheckpointId = remote.trace.checkpointId;
         state.checkpointerBackend = remote.trace.checkpointerBackend;
         state.backendStatusLabel = '已连接 FastAPI + LangGraph (${state.sseStreamingEnabled ? "SSE流式" : "REST"})';
+        if (!isSideChat) {
+          unawaited(
+            Future<void>.delayed(
+              const Duration(milliseconds: 2600),
+              state.refreshMemoryNotesFromBackend,
+            ),
+          );
+        }
         return remote;
       } catch (_) {
         state.backendConnected = false;
+        state.applyCloudPcStatus({'connected': false, 'message': '后端不可达，执行环境尚未验证'});
       }
+    }
+
+    if (instruction.contains('云电脑') || instruction.contains('贪吃蛇') || instruction.contains('小游戏') ||
+        instruction.contains('降噪耳机') || instruction.contains('表格对比') || instruction.contains('调研') ||
+        instruction.contains('历史低价') || instruction.contains('口碑') || instruction.contains('对比报告') ||
+        instruction.contains('机票') || instruction.contains('酒店') || instruction.contains('出差')) {
+      const message = '后端不可达，未执行云电脑任务。请恢复后端连接后重试。';
+      return AgentTurnResult(replyText: message, tag: '云电脑未执行', trace: AgentTurnTrace(
+        engineMode: '离线模式', userInstruction: instruction, historyTurnCount: 0,
+        historyPreview: const [], injectedTools: const [], recalledContextItems: const [],
+        activePreferenceMemory: const [], toolCalls: const [], taskResultSummary: message,
+        followUpSuggestions: const [], assembledPayloadPreview: '{}'));
     }
 
     // ---------------- 1. 组装「输入 2：历史对话」 ----------------
@@ -146,7 +168,7 @@ class SamesoulAgentRuntime {
       'create_scheduled_task（创建定时推送与云端盯盘 · 🔒 任务与定时）',
       'create_sentinel_approval（生成 80% 预拟草稿送审 · 🔒 Sentinel 门禁）',
       'add_promise_ledger（记录双向承诺账本 · 🔒 今日事务）',
-      'plan_multi_route_map（多方案交互式行程地图引擎 · 🔒 出行与位置）',
+      '行程地图需连接后端后使用真实高德数据',
       'generate_image（AI 多风格图像生成并自动归档「影音内容」· 🔒 创意画布）',
       'generate_video（AI 动态短视频生成并自动归档「影音内容」· 🔒 创意视频引擎）',
       if (cloudPcOnline) 'run_cloud_pc_task（Linux 2vCPU/4GB 云电脑：表格/调研文档/网页小游戏）',
@@ -426,20 +448,6 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       {
         'type': 'function',
         'function': {
-          'name': 'plan_multi_route_map',
-          'description': '生成多方案交互式出行路线与景点地图卡片',
-          'parameters': {
-            'type': 'object',
-            'properties': {
-              'destination': {'type': 'string'},
-            },
-            'required': ['destination'],
-          },
-        },
-      },
-      {
-        'type': 'function',
-        'function': {
           'name': 'generate_image',
           'description': '根据用户描述的主题或画风生成高清图片/插画，并自动存入资料库「影音内容」',
           'parameters': {
@@ -499,8 +507,15 @@ ${injectedTools.map((e) => '- $e').join('\n')}
   }) {
     final argsJson = jsonEncode(args);
     switch (toolName) {
-      case 'generate_image':
       case 'generate_video':
+        return (
+          log: AgentToolCallLog(toolName: toolName, argumentsJson: argsJson,
+            resultSummary: '视频未提交：当前无法连接视频生成服务，请恢复后端连接后重试。', scopeLock: '视频生成服务'),
+          richWidgetType: null, actionLabel: null, actionRoute: null,
+          taskResultSummary: '视频未提交：当前无法连接视频生成服务，请恢复后端连接后重试。',
+          generatedMedia: null,
+        );
+      case 'generate_image':
         final isVid = toolName == 'generate_video';
         final rawPrompt = (args['prompt'] ?? (isVid ? '大女主风电影感镜头' : '可爱风治愈小动物水彩画')).toString().trim();
         final preset = _matchMediaPreset(rawPrompt, isVid: isVid);
@@ -658,93 +673,20 @@ ${injectedTools.map((e) => '- $e').join('\n')}
         );
 
       case 'plan_multi_route_map':
-        final dest = (args['destination'] ?? '').toString();
-        final regionKey = (dest.contains('上海') || dest.contains('朱家角') || dest.contains('崇明'))
-            ? 'shanghai'
-            : (dest.contains('杭州') || dest.contains('莫干山') || dest.contains('西溪') || dest.contains('西湖'))
-                ? 'hangzhou'
-                : (dest.contains('北京') || dest.contains('怀柔') || dest.contains('慕田峪') || dest.contains('古北'))
-                    ? 'beijing'
-                    : (dest.contains('成都') || dest.contains('都江堰') || dest.contains('青城山'))
-                        ? 'chengdu'
-                        : 'zhengzhou';
         return (
-          log: AgentToolCallLog(
-            toolName: 'plan_multi_route_map',
-            argumentsJson: argsJson,
-            resultSummary: '已生成总览+双路线矢量地图，并挂载当地好评榜景点与「团」折扣门票卡片 ($regionKey)',
-            scopeLock: '🔒 出行地图与本地生活团购引擎',
-          ),
-          richWidgetType: 'doubao_route_map:$regionKey',
-          actionLabel: null,
-          actionRoute: null,
-          taskResultSummary: '多方案交互式行程地图 + 景区好评榜团购卡片已渲染',
-          generatedMedia: null,
+          log: AgentToolCallLog(toolName: 'plan_multi_route_map', argumentsJson: argsJson,
+            resultSummary: '本地模式无法核实高德路线，请连接后端后规划。', scopeLock: '只读行程规划'),
+          richWidgetType: null, actionLabel: null, actionRoute: null,
+          taskResultSummary: '本地模式无法核实高德路线，请连接后端后规划。', generatedMedia: null,
         );
 
       case 'run_cloud_pc_task':
-        final kind = (args['task_kind'] ?? 'comparison_table').toString();
-        if (kind == 'flight_hotel_plan') {
-          return (
-            log: AgentToolCallLog(
-              toolName: 'run_cloud_pc_task',
-              argumentsJson: argsJson,
-              resultSummary: 'Linux 云电脑已拉取航司直营与高分安静酒店实时比价方案',
-              scopeLock: '🔒 云电脑差旅比价沙盒',
-            ),
-            richWidgetType: 'cloud_pc_flight_hotel',
-            actionLabel: null,
-            actionRoute: null,
-            taskResultSummary: '差旅机票与酒店比价方案已生成',
-            generatedMedia: null,
-          );
-        } else if (kind == 'snake_web_game') {
-          return (
-            log: AgentToolCallLog(
-              toolName: 'run_cloud_pc_task',
-              argumentsJson: argsJson,
-              resultSummary: 'Linux 云电脑已完成 snake_web_game.html 编译并启动本地预览端口',
-              scopeLock: '🔒 云电脑隔离容器',
-            ),
-            richWidgetType: 'cloud_pc_snake_game',
-            actionLabel: null,
-            actionRoute: null,
-            taskResultSummary: '网页小游戏已在云电脑构建就绪',
-            generatedMedia: null,
-          );
-        } else if (kind == 'gold_research_doc') {
-          state.addUploadedDoc(
-            '黄金市场近一年趋势深度调研.md',
-            '由云电脑 (Linux) 自动抓取央行购金、实际利率与金价走势生成：\n1. 近一年国际金价累计中枢上移超 24%\n2. 全球央行连续增持构成支撑\n3. 建议分批定投黄金 ETF。',
-          );
-          return (
-            log: AgentToolCallLog(
-              toolName: 'run_cloud_pc_task',
-              argumentsJson: argsJson,
-              resultSummary: '已拉取近 4 季度金价曲线并归档《黄金市场近一年趋势深度调研.md》',
-              scopeLock: '🔒 云电脑 & 资料库',
-            ),
-            richWidgetType: 'cloud_pc_gold_doc',
-            actionLabel: '去资料库查看完整文档',
-            actionRoute: 'mem_docs',
-            taskResultSummary: '调研文档已存入「记忆 → 资料库」',
-            generatedMedia: null,
-          );
-        } else {
-          return (
-            log: AgentToolCallLog(
-              toolName: 'run_cloud_pc_task',
-              argumentsJson: argsJson,
-              resultSummary: '已抓取电商与声学实测参数，生成 4 款千元降噪耳机对比表',
-              scopeLock: '🔒 云电脑比价沙盒',
-            ),
-            richWidgetType: 'cloud_pc_table',
-            actionLabel: null,
-            actionRoute: null,
-            taskResultSummary: '结构化商品对比表格已生成',
-            generatedMedia: null,
-          );
-        }
+        return (
+          log: AgentToolCallLog(toolName: 'run_cloud_pc_task', argumentsJson: argsJson,
+            resultSummary: '后端不可达，未执行云电脑任务。', scopeLock: 'Linux 执行环境'),
+          richWidgetType: null, actionLabel: null, actionRoute: null,
+          taskResultSummary: '后端不可达，未执行云电脑任务。', generatedMedia: null,
+        );
 
       default:
         state.promises.insert(
@@ -894,6 +836,10 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       }
     }
 
+    if (executedLogs.any((log) => log.toolName == 'generate_video')) {
+      finalContent = executedLogs.lastWhere((log) => log.toolName == 'generate_video').resultSummary;
+    }
+
     final suggestions = <String>[
       '查看本轮 Agent 五维输入输出明细',
       if (taskSummary != null) '继续优化刚才创建的任务细节' else '把刚才的结论存入长期记忆',
@@ -1018,7 +964,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
         : recentMsgs.lastWhere((m) => !m.isUser, orElse: () => ChatMessage(isUser: false, text: '')).text;
     final lastAssistantAskedSetting = lastAssistantText.contains('如果是要改称呼，直接写新称呼即可');
     final lastAssistantAskedImageTheme = lastAssistantText.contains('好嘞，画啥？');
-    final lastAssistantAskedVideoTheme = lastAssistantText.contains('拍啥主题？');
+    final lastAssistantAskedVideoTheme = (lastAssistantText.contains('拍啥主题？') || lastAssistantText.contains('想做什么主题的视频？'));
 
     if (urgeTriggered && lastSubstantiveTask.isEmpty) {
       replyText = '$title，我已经准备好了！你直接把要办的事发我（比如比价机酒、查订阅账单、画图或定闹钟），我不再反问确认，直接动手给你出结果。';
@@ -1048,18 +994,11 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       '生成张图',
       '画个图',
     }.contains(cleanInput);
-    final isBareVideoReq = const {
-      '生成个视频',
-      '生成视频',
-      '拍个视频',
-      '做个视频',
-      '生成一段视频',
-      '帮我生成个视频',
-    }.contains(cleanInput);
+    final isBareVideoReq = isBareVideoRequest(cleanInput);
 
-    final isDirectVideoGen = lastAssistantAskedVideoTheme ||
+    final isDirectVideoGen = !isVideoNonAction(cleanInput) && (lastAssistantAskedVideoTheme ||
         ((cleanInput.contains('视频') || cleanInput.contains('短片')) &&
-            (cleanInput.contains('生成') || cleanInput.contains('拍') || cleanInput.contains('做') || cleanInput.contains('换')));
+            (cleanInput.contains('生成') || cleanInput.contains('拍') || cleanInput.contains('做') || cleanInput.contains('换'))));
     final isDirectImageGen = lastAssistantAskedImageTheme ||
         ((cleanInput.contains('图片') || cleanInput.contains('插画') || cleanInput.contains('画一') || cleanInput.contains('画只') || cleanInput.contains('换个小动物') || cleanInput.contains('配色')) &&
             (cleanInput.contains('生成') || cleanInput.contains('画') || cleanInput.contains('换') || cleanInput.contains('调整')));
@@ -1076,7 +1015,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       actRoute = exec.actionRoute;
       taskSummary = exec.taskResultSummary;
       genMedia = exec.generatedMedia;
-      replyText = '我来把视频改成有人物出镜。';
+      replyText = exec.log.resultSummary;
       suggestions = [];
     }
     // 0a2) 《添加到对话》健康报告解读 / 饮食记录 / 快速状态记录 / 拍照与文件解析
@@ -1139,8 +1078,8 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       suggestions = ['可爱风的', '大女主古装风', '江畔夜色人像', '赛博朋克未来都市'];
     }
     // 0b) 1:1 复刻截图 3：先说「生成个视频」-> 结合偏好追问主题
-    else if (isBareVideoReq) {
-      replyText = '好呀，拍啥主题？给我一句话就行，还是上次那种${state.lastMediaStyleHint}，或者描述个画面，我直接给你生成';
+    else if (isBareVideoReq || (lastAssistantAskedVideoTheme && const {'好', '好的', '行', '可以', '嗯', '继续', '开始', '开始吧', '随便', '都行', '你定'}.contains(cleanInput))) {
+      replyText = '想做什么主题的视频？描述一下主体和画面就行，比如「小猫在窗边晒太阳」。有参考图也可以发给我。';
       suggestions = ['大女主', '复古贝雷帽街头慢镜头', '家人团聚喜庆花絮'];
     }
     // 0c) 执行 AI 视频生成（多轮承接或一句话直出 -> 用户气泡贴 👍 + 三段式视频气泡 + 自动归档影音内容）
@@ -1155,12 +1094,8 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       actRoute = exec.actionRoute;
       taskSummary = exec.taskResultSummary;
       genMedia = exec.generatedMedia;
-      reactionEmoji = '👍';
-      final label = cleanInput.replaceAll(RegExp(r'(帮我|生成个|生成一段|生成|视频|短片|的)'), '').trim();
-      final shortTheme = label.isEmpty ? '大女主' : (label.length > 8 ? label.substring(0, 8) : label);
-      replyText = '$shortTheme来了，气场拉满 👑';
-      followUpBubble = '能看到吗？看不到我再重发';
-      suggestions = ['生成个图片', '去「资料库 · 影音内容」看刚生成的视频'];
+      replyText = exec.log.resultSummary;
+      suggestions = [];
     }
     // 0d) 执行 AI 图像生成（多轮承接或一句话直出 -> 用户气泡贴 👍 + 三段式水彩插画气泡 + 自动归档影音内容）
     else if (isDirectImageGen) {
@@ -1345,7 +1280,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       executedLogs.add(exec.log);
       richType = exec.richWidgetType;
       taskSummary = exec.taskResultSummary;
-      replyText = '$title，我已通过 Tool Call 调度你的 Linux 云电脑（2 vCPU / 4GB）编写并启动了响应式网页版《贪吃蛇小游戏》，点击下方卡片即可直接开玩：';
+      replyText = exec.taskResultSummary ?? '后端不可达，未执行云电脑任务。';
       suggestions = ['@云电脑 想买一千块左右的降噪耳机做表格对比', '@云电脑 调研黄金市场近一年趋势整理成文档'];
     }
     // 5) 降噪耳机 / 商品对比表（云电脑 Tool Call）
@@ -1358,7 +1293,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       executedLogs.add(exec.log);
       richType = exec.richWidgetType;
       taskSummary = exec.taskResultSummary;
-      replyText = '$title，已在云电脑汇总主流声学实测与实时到手价，为你整理出 4 款千元档降噪耳机结构化对比表：';
+      replyText = exec.taskResultSummary ?? '后端不可达，未执行云电脑任务。';
       suggestions = ['帮我盯 Sony LinkBuds S 低于 799 元时提醒我', '把这份对比结论存入记忆'];
     }
     // 6) 黄金趋势 / @云电脑深度调研文档（云电脑 + 资料库落库 Tool Call）
@@ -1376,7 +1311,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       actLabel = exec.actionLabel;
       actRoute = exec.actionRoute;
       taskSummary = exec.taskResultSummary;
-      replyText = '$title，已交由 Linux 云电脑完成后台深度检索，生成趋势分析并将调研文档自动归档至你的资料库：';
+      replyText = exec.taskResultSummary ?? '后端不可达，未执行云电脑任务。';
       suggestions = ['打开资料库查看全文', '帮我把核心结论整理成微信分享版'];
     }
     // 6b) 拆解具体执行步骤
@@ -1408,15 +1343,14 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       executedLogs.add(exec.log);
       richType = exec.richWidgetType;
       taskSummary = exec.taskResultSummary;
-      replyText = '$title，已为你生成**多方案行程地图 + 当地好评榜景点与「团」优惠门票卡片**（支持郑州周边、上海周边、杭州莫干山、北京怀柔、成都青城山一键切换对比）：';
-      suggestions = [
-        '规划上海周边朱家角+崇明一日游路线',
-        '规划杭州西溪湿地+莫干山一日游路线',
-        '规划北京怀柔慕田峪+古北水镇路线',
-        '规划成都都江堰+青城山一日游路线',
-      ];
+      replyText = '当前处于本地模式，无法查询真实地点和路线。请连接后端后重试；可以先告诉我出发城市和出行方式。';
+      suggestions = [];
     }
-    // 8) 涉及家人吃饭 / 客户发消息 / 订餐厅 -> 自动召回人物忌口并走 Sentinel 门禁 Tool Call
+    else if (cleanInput.contains('餐厅') || cleanInput.contains('订餐') || cleanInput.contains('订个餐') || cleanInput.contains('午餐') || cleanInput.contains('晚餐')) {
+      replyText = '当前未接通订座、外卖或电话服务，不能直接替你预订。连接后端后可先查沿途餐厅，再由你联系商家。';
+      suggestions = [];
+    }
+    // 8) 客户发消息等动作生成本地确认草稿
     else if (instruction.contains('妈') ||
         instruction.contains('爸') ||
         instruction.contains('餐厅') ||
@@ -1471,18 +1405,10 @@ ${injectedTools.map((e) => '- $e').join('\n')}
         toolName: 'run_cloud_pc_task',
         args: {'task_kind': 'flight_hotel_plan', 'topic': cleanInput},
       );
-      final watchExec = _executeToolOnState(
-        state: state,
-        toolName: 'create_scheduled_task',
-        args: {'title': '差旅机票舱位降价与高分安静酒店房态巡检', 'schedule': '每 30 分钟比价巡检'},
-      );
-      executedLogs.addAll([exec.log, watchExec.log]);
+      executedLogs.add(exec.log);
       richType = exec.richWidgetType;
       taskSummary = exec.taskResultSummary;
-      replyText = '$urgePrefix$title，我已直接拉起云电脑抓取航司直营与主流 OTA 实时底价，并结合你偏好的**安静高分房型 + 免费取消窗口**整理好比价方案，同时启动了后台降价自动盯盘：\n\n'
-          '• **去程交通优选**：早班 09:00–11:00 宽体机直飞或核心高铁静音车厢，比临期购票平均省 28%；\n'
-          '• **住宿避坑筛选**：剔除临街低层与装修异味差评，锁定评分 ≥4.8、带双层隔音与免费取消保护的高分酒店；\n'
-          '• **下方已生成可切换航线的机票 + 酒店实时比价卡**，定下日期点一下即可送门禁锁底价：';
+      replyText = exec.taskResultSummary ?? '后端不可达，未执行云电脑任务。';
       suggestions = [];
     }
     // 10b) 点子库高频场景（Gmail分诊 / 桥接自愈 / 水电账单 / 自动续费 / 储蓄 / 退差 / 口碑对比 / 礼物 / 睡眠健康 / 演出放票 / 安静餐厅）
@@ -1507,7 +1433,7 @@ ${injectedTools.map((e) => '- $e').join('\n')}
       );
       executedLogs.add(exec.log);
       richType = exec.richWidgetType;
-      replyText = '$urgePrefix$title，云电脑已剔除水军软文，结合长测口碑与 180 天历史底价生成结构化对比表：';
+      replyText = exec.taskResultSummary ?? '后端不可达，未执行云电脑任务。';
       suggestions = [];
     } else if (cleanInput.contains('水电') || cleanInput.contains('燃气') || cleanInput.contains('峰谷') || cleanInput.contains('续费') || cleanInput.contains('订阅') || cleanInput.contains('储蓄') || cleanInput.contains('退差') || cleanInput.contains('价保') || cleanInput.contains('演出') || cleanInput.contains('演唱会') || cleanInput.contains('航班') || cleanInput.contains('延误') || cleanInput.contains('熬夜') || cleanInput.contains('健康') || cleanInput.contains('散步') || cleanInput.contains('热量') || cleanInput.contains('桥接') || cleanInput.contains('自愈')) {
       final exec = _executeToolOnState(

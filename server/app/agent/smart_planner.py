@@ -6,6 +6,7 @@ import operator
 import re
 from typing import Any
 from app.models.entities import UserProfile
+from app.agent.video_intent import is_video_request, is_video_non_action, is_video_ack, video_theme
 from app.services.live_weather import fetch_live_weather_report, is_weather_query
 from app.services.phone_reminder_service import (
     is_phone_alarm_or_reminder_intent,
@@ -137,6 +138,9 @@ def match_deterministic_action_turn(
     其余日常问答（如查天气、订个票多轮追问、闲聊、百科、翻译、写代码等）一律返回 None，交由真实大模型 + 实时工具处理。
     """
     title = profile.preferred_title
+    # 用餐追问要沿用行程并核实人数时间，不能凭关键词生成假外呼确认单。
+    if any(k in clean_input for k in ("订餐", "订个餐", "餐厅", "午餐", "晚餐", "吃饭")):
+        return None
     last_assistant = next(
         (m["content"] for m in reversed(history_msgs) if m.get("role") == "assistant"),
         "",
@@ -186,10 +190,19 @@ def match_deterministic_action_turn(
     lower = effective.lower()
     asked_setting = "如果是要改称呼，直接写新称呼即可" in last_assistant
     asked_img = "好嘞，画啥？" in last_assistant
-    asked_vid = "拍啥主题？" in last_assistant
+    asked_vid = "拍啥主题？" in last_assistant or "想做什么主题的视频？" in last_assistant
+    video_context = asked_vid or any(k in last_assistant for k in ("视频任务", "视频已生成", "视频生成失败"))
+    if asked_vid and (any(k in effective for k in ("图片", "画张图", "画个图", "你好", "谢谢", "写代码", "翻译")) or effective.endswith(("？", "?"))):
+        asked_vid = False
+    if video_context and is_video_non_action(effective):
+        if any(k in effective for k in ("取消", "算了", "先不", "不做", "不用", "暂停", "停止")):
+            return {"planned_tool_calls": [], "draft_reply": "好的，本轮不再提交新的视频任务。", "suggestions": []}
+        return None
+    if is_urge and any(k in last_assistant for k in ("视频任务已提交", "视频正在生成", "视频已生成")):
+        return {"planned_tool_calls": [], "draft_reply": "请查看原视频任务卡的当前状态；本轮没有重复提交。", "suggestions": []}
 
     # ---------- 0.8) 《添加到对话》六大附件与 Seedance 视频编辑/延长/样片转正 ----------
-    if any(k in effective for k in ("没有人物", "加个人物", "加上人物", "人物出镜")) or effective.startswith("视频编辑"):
+    if (video_context and not asked_vid and any(k in effective for k in ("没有人物", "加个人物", "加上人物", "人物出镜"))) or effective.startswith("视频编辑"):
         edit_prompt = effective if effective.startswith("视频编辑") else f"视频编辑：{effective}，保留原镜头光影并让主角自然出镜"
         return {
             "engine_mode": "LangGraph + Seedance 2.5 视频编辑",
@@ -215,7 +228,7 @@ def match_deterministic_action_turn(
                     "args": {
                         "prompt": effective,
                         "omni_reference_task_type": "extend",
-                        "duration": 8,
+                        "duration": int(m.group(1)) if (m := re.search(r"(\d{1,2})\s*秒", effective)) else 5,
                     },
                 }
             ],
@@ -318,40 +331,33 @@ def match_deterministic_action_turn(
             "suggestions": [],
         }
 
-    if effective in {"生成个视频", "生成视频", "拍个视频", "做个视频", "生成一段视频"}:
+    video_requested = is_video_request(effective)
+    if not is_video_non_action(effective) and (video_requested or asked_vid):
+        if not video_theme(effective) or (asked_vid and is_video_ack(effective)):
+            return {
+                "engine_mode": "LangGraph 视频需求澄清",
+                "planned_tool_calls": [],
+                "draft_reply": "想做什么主题的视频？描述一下主体和画面就行，比如「小猫在窗边晒太阳」。有参考图也可以发给我。",
+                "suggestions": [],
+            }
+        # 追问主题时保留上一轮已指定的时长、比例和声音要求。
+        prompt = f"{last_user_task}，画面主题：{effective}" if asked_vid and not video_requested and is_video_request(last_user_task) else effective
+        prompt_lower = prompt.lower()
+        is_draft_req = "样片" in prompt or "预览版" in prompt
+        ratio_match = re.search(r"21:9|16:9|4:3|1:1|9:16", prompt)
+        ratio_arg = ratio_match.group() if ratio_match else ("16:9" if "横屏" in prompt else "9:16")
+        res_arg = "1080p" if "1080" in prompt_lower else ("4k" if "4k" in prompt_lower else ("480p" if is_draft_req else "720p"))
+        dur_match = re.search(r"(\d{1,2})\s*秒", prompt)
         return {
-            "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
-            "planned_tool_calls": [],
-            "draft_reply": f"好呀，拍啥主题？给我一句话就行，还是上次那种{profile.last_media_style_hint}，或者描述个画面，我直接给你生成",
-            "suggestions": [],
-        }
-
-    if asked_vid or (any(k in effective for k in ("视频", "短片", "样片")) and any(v in effective for v in ("生成", "拍", "做", "换", "出个", "来段"))):
-        is_draft_req = "样片" in effective or "预览版" in effective
-        ratio_arg = "16:9" if ("横屏" in effective or "16:9" in effective) else ("1:1" if "1:1" in effective else ("21:9" if "21:9" in effective else "9:16"))
-        res_arg = "1080p" if "1080" in lower else ("4k" if "4k" in lower else ("480p" if is_draft_req else "720p"))
-        dur_match = re.search(r"(\d{1,2})\s*秒", effective)
-        dur_arg = int(dur_match.group(1)) if dur_match else 5
-        audio_arg = not any(s in effective for s in ("无声", "静音", "不要声音"))
-        label = re.sub(r"(帮我|生成个|生成一段|生成|视频|短片|样片|横屏|竖屏|的)", "", effective).strip() or "大女主"
-        return {
-            "engine_mode": "LangGraph + Seedance 2.5 有声视频生成",
-            "planned_tool_calls": [
-                {
-                    "name": "generate_video",
-                    "args": {
-                        "prompt": effective,
-                        "ratio": ratio_arg,
-                        "resolution": res_arg,
-                        "duration": dur_arg,
-                        "generate_audio": audio_arg,
-                        "draft": is_draft_req,
-                    },
-                }
-            ],
-            "draft_reply": f"已提交 Seedance 2.5 {'480p 样片' if is_draft_req else '有声视频'}任务：《{label[:12]}》，渲染完成后下方卡片会自动切换为真视频播放 🎬",
-            "follow_up_bubble": "满意画面后也可以直接说「把视频延长 5 秒」或「修改画面细节」",
-            "user_reaction_emoji": "👍",
+            "engine_mode": "LangGraph 视频生成",
+            "planned_tool_calls": [{"name": "generate_video", "args": {
+                "prompt": prompt, "ratio": ratio_arg, "resolution": res_arg,
+                "duration": int(dur_match.group(1)) if dur_match else 5,
+                "generate_audio": not any(x in prompt for x in ("无声", "静音", "不要声音")),
+                "draft": is_draft_req,
+            }}],
+            # 是否提交成功由工具的真实返回决定。
+            "draft_reply": "正在提交视频任务。",
             "suggestions": [],
         }
 
@@ -404,7 +410,6 @@ def match_deterministic_action_turn(
             "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
             "planned_tool_calls": [
                 {"name": "run_cloud_pc_task", "args": {"task_kind": "flight_hotel_plan", "topic": effective}},
-                {"name": "create_scheduled_task", "args": {"title": "差旅机票舱位降价与高分安静酒店房态巡检", "schedule": "每 30 分钟比价巡检"}},
             ],
             "draft_reply": (
                 f"{urge_prefix}{title}，我已拉起云电脑抓取航司直营与主流 OTA 实时底价，结合安静高分房型与免费取消窗口整理好比价方案，并启动了后台降价盯盘。"
@@ -537,7 +542,7 @@ def match_deterministic_action_turn(
             "suggestions": [],
         }
 
-    if any(k in effective for k in ("云电脑", "调研成文档")) or ("黄金" in effective and any(k in effective for k in ("趋势", "调研", "文档"))):
+    if ("云电脑" in effective and any(k in effective for k in ("调研", "报告", "文档"))) or "调研成文档" in effective or ("黄金" in effective and any(k in effective for k in ("趋势", "调研", "文档"))):
         return {
             "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
             "planned_tool_calls": [{"name": "run_cloud_pc_task", "args": {"task_kind": "gold_research_doc", "topic": effective}}],
@@ -548,12 +553,8 @@ def match_deterministic_action_turn(
     if any(k in effective for k in ("路线", "一日游", "伏羲山", "绿博园", "朱家角", "莫干山", "慕田峪", "都江堰", "青城山")) or (
         "地图" in effective and any(k in effective for k in ("规划", "周边", "游", "行程"))
     ):
-        return {
-            "engine_mode": "LangGraph StateGraph (SSE + Checkpoint)",
-            "planned_tool_calls": [{"name": "plan_multi_route_map", "args": {"destination": effective}}],
-            "draft_reply": f"{urge_prefix}{title}，已为你生成多方案行程地图与当地好评榜景点团购卡片（支持上方一键切换周边城市）：",
-            "suggestions": [],
-        }
+        # 景点选择交给模型，卡片必须由真实地图查询组装，不能用城市预设冒充。
+        return None
 
     if any(k in effective for k in ("旅行攻略", "想玩什么")) or ("看展" in effective and "市集" in effective):
         is_travel = "旅行" in effective
@@ -703,6 +704,12 @@ def plan_local_agent_turn(
     )
     if det is not None:
         return det
+
+    if any(k in clean_input for k in ("路线", "一日游", "行程", "周边游", "旅行规划", "旅游规划")):
+        return {"planned_tool_calls": [], "draft_reply": "当前规划服务暂不可用，尚未生成真实路线。请稍后重试；也可以先告诉我出发城市和出行方式。", "suggestions": []}
+
+    if any(k in clean_input for k in ("订餐", "订个餐", "餐厅", "午餐", "晚餐", "吃饭")):
+        return {"planned_tool_calls": [], "draft_reply": "当前未接通订座、外卖或电话服务，不能直接替你预订。可先确定沿途餐厅，再由你联系商家。", "suggestions": []}
 
     title = profile.preferred_title
     effective = clean_input.strip()

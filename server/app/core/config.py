@@ -12,6 +12,7 @@ _ENV_FILES: list[str] = [
         _DJH2_BACK / ".env.runtime",
         _DJH2_BACK / ".env.runtime.local",
         _SERVER_ROOT / ".env",
+        _SERVER_ROOT / ".env.feishu.local",
     )
     if p.exists()
 ]
@@ -90,6 +91,36 @@ class Settings(BaseSettings):
     qweather_api_host: str = "nm4ewuue5e.re.qweatherapi.com"
     qweather_geo_host: str = "nm4ewuue5e.re.qweatherapi.com"
     bocha_api_key: str = ""
+
+    # 百炼 AutoMCP 与应用运行时 Skills（密钥仅在服务端 .env 中配置）
+    aliyun_mcp_enabled: bool = False
+    aliyun_mcp_url: str = ""
+    aliyun_mcp_api_key: str = ""
+    aliyun_mcp_timeout: float = 35.0
+    aliyun_mcp_allowed_servers: str = "WebSearch"
+    aliyun_amap_enabled: bool = False
+    aliyun_amap_server_code: str = "market-cmgjmcp00074909"
+    agent_tool_max_rounds: int = 6
+    agent_skills_enabled: bool = True
+    agent_skills_dir: str = str(_SERVER_ROOT / "skills")
+
+    # 本机个人素材和旧版语音服务。授权仅存在后端，不下发到客户端。
+    personal_asset_store_dir: str = str(_SERVER_ROOT / "private_assets")
+    legacy_voice_base_url: str = ""
+    legacy_voice_token: str = ""
+
+    # 云电脑仅执行隔离 Linux 任务；不会把宿主目录、密钥或 Docker socket 传入容器。
+    cloud_pc_enabled: bool = False
+    cloud_pc_image: str = "python:3.12-alpine"
+    cloud_pc_docker_host: str = ""
+    cloud_pc_timeout_seconds: int = 25
+    cloud_pc_store_dir: str = str(_SERVER_ROOT / "cloud_pc_store")
+
+    # 飞书个人账号 OAuth；本地凭据文件可在服务运行期间补齐。
+    feishu_app_id: str = ""
+    feishu_app_secret: str = ""
+    feishu_redirect_uri: str = "http://127.0.0.1:8000/v1/connectors/cld_lark/callback"
+    feishu_private_dir: str = str(_SERVER_ROOT / ".oauth_private")
 
     @property
     def resolved_dashscope_key(self) -> str:

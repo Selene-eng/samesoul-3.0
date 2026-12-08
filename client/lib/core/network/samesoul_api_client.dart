@@ -18,6 +18,23 @@ import 'sse_post_stub.dart'
 class SamesoulApiClient {
   const SamesoulApiClient._();
 
+  static Future<Map<String, dynamic>> fetchIntegrations(String baseUrl) async {
+    final url = '${baseUrl.trim().replaceAll(RegExp(r'/+$'), '')}/v1/integrations';
+    return jsonDecode(await getJsonCrossPlatform(url: url)) as Map<String, dynamic>;
+  }
+
+  static Future<Map<String, dynamic>> fetchCloudPcStatus(String base) async =>
+      jsonDecode(await getJsonCrossPlatform(url: '${_trimmedBase(base)}/v1/cloud-pc/status')) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> listCloudPcTasks(String base) async =>
+      jsonDecode(await getJsonCrossPlatform(url: '${_trimmedBase(base)}/v1/cloud-pc/tasks?session_id=main')) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> fetchCloudPcTask(String base, String id) async =>
+      jsonDecode(await getJsonCrossPlatform(url: '${_trimmedBase(base)}/v1/cloud-pc/tasks/${Uri.encodeComponent(id)}')) as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> cancelCloudPcTask(String base, String id) async =>
+      jsonDecode(await postJsonCrossPlatform(url: '${_trimmedBase(base)}/v1/cloud-pc/tasks/${Uri.encodeComponent(id)}/cancel', headers: const {'Content-Type': 'application/json'}, body: '{}')) as Map<String, dynamic>;
+
   static Future<Map<String, dynamic>> checkHealth(String baseUrl) async {
     final raw = await getJsonCrossPlatform(url: SamesoulApiConfig.health(baseUrl));
     return jsonDecode(raw) as Map<String, dynamic>;
@@ -25,6 +42,184 @@ class SamesoulApiClient {
 
   static Future<Map<String, dynamic>> fetchBootstrap(String baseUrl) async {
     final raw = await getJsonCrossPlatform(url: SamesoulApiConfig.bootstrap(baseUrl));
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  static String _trimmedBase(String baseUrl) => baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+
+  static Future<Map<String, dynamic>> fetchMemoryNotes(String baseUrl) async {
+    final raw = await getJsonCrossPlatform(url: '${_trimmedBase(baseUrl)}/v1/memory/notes');
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  static Future<Map<String, dynamic>> createMemoryNote(
+    String baseUrl, {
+    required String folderId,
+    required String folderName,
+    required String title,
+    required String content,
+  }) async {
+    final raw = await postJsonCrossPlatform(
+      url: '${_trimmedBase(baseUrl)}/v1/memory/notes',
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'folder_id': folderId,
+        'folder_name': folderName,
+        'title': title,
+        'content': content,
+      }),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  static Future<Map<String, dynamic>> updateMemoryNoteRemote(
+    String baseUrl,
+    String noteId, {
+    String? title,
+    String? content,
+  }) async {
+    final raw = await postJsonCrossPlatform(
+      url: '${_trimmedBase(baseUrl)}/v1/memory/notes/${Uri.encodeComponent(noteId)}/update',
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'title': ?title, 'content': ?content}),
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  static Future<Map<String, dynamic>> deleteMemoryNoteRemote(String baseUrl, String noteId) async {
+    final raw = await postJsonCrossPlatform(
+      url: '${_trimmedBase(baseUrl)}/v1/memory/notes/${Uri.encodeComponent(noteId)}/delete',
+      headers: const {'Content-Type': 'application/json'},
+      body: '{}',
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  static Future<Map<String, dynamic>> clearChatMessagesRemote(
+    String baseUrl, {
+    String sessionId = 'main',
+  }) async {
+    final raw = await postJsonCrossPlatform(
+      url: '${_trimmedBase(baseUrl)}/v1/chat/messages/clear?session_id=${Uri.encodeComponent(sessionId)}',
+      headers: const {'Content-Type': 'application/json'},
+      body: '{}',
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  static AgentTurnTrace parseTraceMap(
+    Map<String, dynamic> traceMap, {
+    String fallbackInstruction = '',
+  }) {
+    final rawLogs = (traceMap['tool_calls'] as List<dynamic>? ?? const []);
+    final toolLogs = [
+      for (final item in rawLogs)
+        AgentToolCallLog(
+          toolName: ((item as Map<String, dynamic>)['tool_name'] ?? '').toString(),
+          argumentsJson: (item['arguments_json'] ?? '{}').toString(),
+          resultSummary: (item['result_summary'] ?? '').toString(),
+          scopeLock: (item['scope_lock'] ?? '').toString(),
+        ),
+    ];
+    return AgentTurnTrace(
+      engineMode: (traceMap['engine_mode'] ?? 'FastAPI + LangGraph').toString(),
+      checkpointId: traceMap['checkpoint_id']?.toString(),
+      checkpointerBackend: traceMap['checkpointer_backend']?.toString(),
+      userInstruction: (traceMap['user_instruction'] ?? fallbackInstruction).toString(),
+      historyTurnCount: (traceMap['history_turn_count'] as num?)?.toInt() ?? 0,
+      historyPreview: (traceMap['history_preview'] as List<dynamic>? ?? const []).map((e) => e.toString()).toList(),
+      injectedTools: (traceMap['injected_tools'] as List<dynamic>? ?? const []).map((e) => e.toString()).toList(),
+      recalledContextItems: (traceMap['recalled_context_items'] as List<dynamic>? ?? const []).map((e) => e.toString()).toList(),
+      activePreferenceMemory: (traceMap['active_preference_memory'] as List<dynamic>? ?? const []).map((e) => e.toString()).toList(),
+      toolCalls: toolLogs,
+      taskResultSummary: traceMap['task_result_summary']?.toString(),
+      followUpSuggestions: (traceMap['follow_up_suggestions'] as List<dynamic>? ?? const []).map((e) => e.toString()).toList(),
+      assembledPayloadPreview: (traceMap['assembled_payload_preview'] ?? '{}').toString(),
+    );
+  }
+
+  static String _skillsUrl(String baseUrl, [String suffix = '']) =>
+      '${baseUrl.trim().replaceAll(RegExp(r'/+$'), '')}/v1/skills$suffix';
+
+  static String integrationError(Object error) {
+    final text = error.toString();
+    final start = text.indexOf('{');
+    if (start >= 0) {
+      try {
+        final detail =
+            (jsonDecode(text.substring(start))
+                as Map<String, dynamic>)['detail'];
+        if (detail is String) return detail;
+        if (detail is List) return '请检查技能标识、名称、描述和工作流的填写格式';
+      } catch (_) {}
+    }
+    return '无法保存或读取技能，请检查后端连接后重试';
+  }
+
+  static Future<Map<String, dynamic>> fetchSkills(String baseUrl) async =>
+      jsonDecode(await getJsonCrossPlatform(url: _skillsUrl(baseUrl)))
+          as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> fetchSkillDetail(
+    String baseUrl,
+    String slug,
+  ) async =>
+      jsonDecode(
+            await getJsonCrossPlatform(
+              url: _skillsUrl(baseUrl, '/${Uri.encodeComponent(slug)}'),
+            ),
+          )
+          as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> _skillPost(
+    String baseUrl,
+    String suffix,
+    Map<String, dynamic> body,
+  ) async =>
+      jsonDecode(
+            await postJsonCrossPlatform(
+              url: _skillsUrl(baseUrl, suffix),
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode(body),
+            ),
+          )
+          as Map<String, dynamic>;
+
+  static Future<Map<String, dynamic>> createSkill(
+    String baseUrl, {
+    required String name,
+    required String title,
+    required String description,
+    required String instructions,
+  }) => _skillPost(baseUrl, '', {
+    'name': name,
+    'title': title,
+    'description': description,
+    'instructions': instructions,
+  });
+
+  static Future<Map<String, dynamic>> importSkill(
+    String baseUrl,
+    String markdown,
+  ) => _skillPost(baseUrl, '/import', {'markdown': markdown});
+
+  static Future<Map<String, dynamic>> setSkillAuthorized(
+    String baseUrl,
+    String slug,
+    bool authorized,
+  ) => _skillPost(baseUrl, '/${Uri.encodeComponent(slug)}/state', {
+    'authorized': authorized,
+  });
+
+  static Future<Map<String, dynamic>> verifyConnector(
+    String baseUrl,
+    String id,
+  ) async {
+    final raw = await postJsonCrossPlatform(
+      url: SamesoulApiConfig.verifyConnector(baseUrl, id),
+      headers: const {'Content-Type': 'application/json'},
+      body: '{}',
+    );
     return jsonDecode(raw) as Map<String, dynamic>;
   }
 
@@ -45,6 +240,10 @@ class SamesoulApiClient {
       'session_id': isSideChat ? 'side' : 'main',
       'user_text': userText,
       'is_side_chat': isSideChat,
+      'disabled_skill_ids': [
+        for (final skill in state.skillsMarket)
+          if (!skill.authorized) skill.slug,
+      ],
       'quoted_title': ?quotedTitle,
       'quoted_emoji': ?quotedEmoji,
       'quoted_context': ?quotedContext,
@@ -77,25 +276,7 @@ class SamesoulApiClient {
     GeneratedMediaItem? genMedia;
     if (data['generated_media'] is Map<String, dynamic>) {
       final m = data['generated_media'] as Map<String, dynamic>;
-      genMedia = GeneratedMediaItem(
-        id: (m['id'] ?? '').toString(),
-        isVideo: m['is_video'] == true,
-        title: (m['title'] ?? '').toString(),
-        prompt: (m['prompt'] ?? '').toString(),
-        artPreset: (m['art_preset'] ?? 'cute_trio').toString(),
-        createdTime: (m['created_time'] ?? '刚刚 · 后端生成').toString(),
-        durationSeconds: (m['duration_seconds'] as num?)?.toInt() ?? 6,
-        networkUrl: m['network_url']?.toString(),
-        lastFrameUrl: m['last_frame_url']?.toString(),
-        taskId: m['task_id']?.toString(),
-        arkTaskId: m['ark_task_id']?.toString(),
-        status: (m['status'] ?? 'succeeded').toString(),
-        isDraft: m['is_draft'] == true,
-        hasAudio: m['has_audio'] != false,
-        ratio: m['ratio']?.toString(),
-        resolution: m['resolution']?.toString(),
-        errorMessage: m['error_message']?.toString(),
-      );
+      genMedia = GeneratedMediaItem.fromJson(m);
       state.generatedMediaItems.insert(0, genMedia);
       if (genMedia.isPendingTask && genMedia.taskId != null) {
         state.startVideoTaskPolling(genMedia);
@@ -326,7 +507,20 @@ class SamesoulApiClient {
     return jsonDecode(raw) as Map<String, dynamic>;
   }
 
-  /// 基于 480p Draft 样片一键生成 720p/1080p 正式视频 `POST /v1/videos/tasks/{taskId}/promote-draft`
+  /// 取消仍在排队的视频任务，并读取服务商确认的最终状态。
+  static Future<Map<String, dynamic>> cancelVideoTask({
+    required String baseUrl,
+    required String taskId,
+  }) async {
+    final raw = await postJsonCrossPlatform(
+      url: '${SamesoulApiConfig.videoTaskDetail(baseUrl, taskId)}/cancel',
+      headers: const {'Content-Type': 'application/json'},
+      body: '{}',
+    );
+    return jsonDecode(raw) as Map<String, dynamic>;
+  }
+
+  /// 基于成功样片生成正式视频。
   static Future<Map<String, dynamic>> promoteDraftVideo({
     required String baseUrl,
     required String taskId,

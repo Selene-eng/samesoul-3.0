@@ -8,6 +8,7 @@ server/*.db-wal
 server/.env
 server/.pytest_cache/
 server/media_store/
+server/cloud_pc_store/
 
 # Flutter
 client/build/
@@ -15,3 +16,10 @@ client/.dart_tool/
 client/.idea/
 *.iml
 .DS_Store
+
+server/.env.feishu.local
+
+server/.oauth_private/
+server/skills/.local/
+
+server/private_assets/

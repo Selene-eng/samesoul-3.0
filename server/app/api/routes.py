@@ -1,8 +1,9 @@
+import json
 import time
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response, StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from app.agent.checkpointer import get_checkpointer, list_thread_checkpoints
 from app.agent.graph import run_samesoul_langgraph_turn, stream_samesoul_langgraph_turn
@@ -10,6 +11,7 @@ from app.agent.tools import match_media_preset
 from app.core.database import get_db
 from app.models.entities import (
     ApprovalRecord,
+    ChatMessageRecord,
     ForYouRecord,
     GeneratedMediaRecord,
     MemoryNoteRecord,
@@ -25,14 +27,20 @@ from app.schemas.api_schemas import (
     ChatTurnResponse,
     ForYouFeedbackRequest,
     MemoryNoteCreateRequest,
+    MemoryNoteUpdateRequest,
     ProfileUpdateRequest,
     VideoTaskCreateRequest,
     VideoTaskPromoteDraftRequest,
     VideoTaskResponseSchema,
 )
+from app.services.memory_rag import compute_embeddings_batch, sanitize_wiki_about, upsert_deduplicated_memory_note
 from app.services.phone_reminder_service import build_calendar_feed_ics, build_single_event_ics
+from app.services.agent_extensions import integrations_catalog
+from app.services.amap_connector import amap_connector, connector_statuses
 from app.services.seedance_service import (
+    VideoTaskCancellationError,
     apply_ark_webhook_payload,
+    cancel_seedance_video_task,
     media_record_to_schema,
     refresh_seedance_task_once,
     submit_seedance_video_task,
@@ -43,20 +51,113 @@ from app.services.seedance_validator import SeedanceValidationError
 router = APIRouter(prefix="/v1", tags=["samesoul3"])
 
 
+@router.get("/integrations")
+def agent_integrations() -> dict:
+    """仅返回连通状态和技能目录，不下发账号凭据。"""
+    return integrations_catalog()
+
+
+@router.post("/connectors/{connector_id}/verify")
+def verify_connector(connector_id: str) -> dict:
+    if connector_id == "aliyun_bailian_runtime":
+        from app.services.agent_extensions import bailian_mcp
+        return bailian_mcp.verify()
+    if connector_id == "cld_lark":
+        from app.services.feishu_connector import feishu_connector
+        return feishu_connector.verify()
+    if connector_id == "cld_amap":
+        return amap_connector.verify()
+    status = next((c for c in connector_statuses() if c["id"] == connector_id), None)
+    if status:
+        return status
+    raise HTTPException(status_code=404, detail="连接器尚未实现真实授权流程")
+
+
+def _serialize_memory_note(n: MemoryNoteRecord) -> dict[str, Any]:
+    return {
+        "id": n.id,
+        "folder_id": n.folder_id,
+        "folder_name": n.folder_name,
+        "scope_lock": n.scope_lock,
+        "tense": n.tense,
+        "title": n.title,
+        "content": n.content,
+        "origin_hint": n.origin_hint or "记忆档案",
+        "updated_at": n.updated_at.isoformat() if n.updated_at else None,
+    }
+
+
+def _serialize_chat_message(
+    msg: ChatMessageRecord,
+    media_by_id: dict[str, GeneratedMediaRecord],
+) -> dict[str, Any]:
+    badges: list[str] = []
+    if msg.source_badges_json:
+        try:
+            parsed_b = json.loads(msg.source_badges_json)
+            if isinstance(parsed_b, list):
+                badges = [str(x) for x in parsed_b if x]
+        except Exception:
+            pass
+    media_obj = media_by_id.get(msg.media_id) if msg.media_id else None
+    trace_dict = None
+    if msg.trace_json:
+        try:
+            trace_dict = json.loads(msg.trace_json)
+        except Exception:
+            trace_dict = None
+    return {
+        "id": msg.id,
+        "session_id": msg.session_id,
+        "is_user": msg.is_user,
+        "text": msg.text,
+        "tag": msg.tag,
+        "rich_widget_type": msg.rich_widget_type,
+        "quoted_text": msg.quoted_text,
+        "quoted_emoji": msg.quoted_emoji,
+        "reaction_emoji": msg.reaction_emoji,
+        "is_proactive_push": msg.is_proactive_push,
+        "feedback_state": msg.feedback_state,
+        "source_badges": badges,
+        "generated_media": media_record_to_schema(media_obj).model_dump() if media_obj else None,
+        "trace": trace_dict,
+        "created_at": msg.created_at.isoformat() if msg.created_at else None,
+    }
+
+
 @router.get("/bootstrap")
-def bootstrap_state(db: Session = Depends(get_db)) -> dict:
-    """客户端冷启动一次拉取用户画像、门禁单、承诺账本、定时任务、猜你想要与影音内容库。"""
+def bootstrap_state(session_id: str = "main", db: Session = Depends(get_db)) -> dict:
+    """客户端冷启动/刷新页面时全量拉取用户画像、历史聊天记录、活跃记忆列表、门禁单、承诺账本、定时任务与影音库。"""
     profile = db.get(UserProfile, "default_user")
+    if profile and profile.wiki_about:
+        cleaned_wiki = sanitize_wiki_about(profile.wiki_about)
+        if cleaned_wiki != profile.wiki_about:
+            profile.wiki_about = cleaned_wiki
+            db.commit()
+
     approvals = db.scalars(select(ApprovalRecord).order_by(ApprovalRecord.created_at.desc())).all()
     promises = db.scalars(select(PromiseRecord).order_by(PromiseRecord.created_at.desc())).all()
     tasks = db.scalars(select(ScheduledTaskRecord).order_by(ScheduledTaskRecord.created_at.desc())).all()
     for_you = db.scalars(select(ForYouRecord).order_by(ForYouRecord.sort_order.asc())).all()
     media = db.scalars(select(GeneratedMediaRecord).order_by(GeneratedMediaRecord.created_at.desc())).all()
     rules = db.scalars(select(RuleRecord).order_by(RuleRecord.id.desc())).all()
-    notes = db.scalars(select(MemoryNoteRecord).where(MemoryNoteRecord.tense != "过去")).all()
+    notes = db.scalars(
+        select(MemoryNoteRecord)
+        .where(MemoryNoteRecord.tense != "过去")
+        .order_by(MemoryNoteRecord.updated_at.desc())
+    ).all()
+    recent_chat_desc = db.scalars(
+        select(ChatMessageRecord)
+        .where(ChatMessageRecord.session_id == session_id)
+        .order_by(ChatMessageRecord.id.desc())
+        .limit(80)
+    ).all()
+    chat_rows = list(reversed(recent_chat_desc))
+    media_map = {m.id: m for m in media}
 
     return {
         "status": "ok",
+        "integrations": integrations_catalog(),
         "backend_engine": "FastAPI + LangGraph 3.0 + Seedance 2.5",
         "profile": {
             "agent_name": profile.agent_name if profile else "小同",
@@ -124,6 +225,8 @@ def bootstrap_state(db: Session = Depends(get_db)) -> dict:
             for f in for_you
         ],
         "generated_media": [media_record_to_schema(m).model_dump() for m in media],
+        "memory_notes": [_serialize_memory_note(n) for n in notes],
+        "chat_messages": [_serialize_chat_message(c, media_map) for c in chat_rows],
         "rules_count": len(rules),
         "memory_notes_count": len(notes),
     }
@@ -243,6 +346,17 @@ def promote_draft_video_task(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@router.post("/videos/tasks/{task_id}/cancel")
+def cancel_video_generation_task(task_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    try:
+        task, cancelled, message = cancel_seedance_video_task(db, task_id)
+        return {"task": task_record_to_schema(task).model_dump(), "cancelled": cancelled, "message": message}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except VideoTaskCancellationError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
 @router.post("/webhooks/ark/seedance")
 def ark_seedance_webhook(payload: dict[str, Any], db: Session = Depends(get_db)) -> dict[str, Any]:
     """接收火山方舟 `callback_url` 推送的状态变更通知（5 秒内快速幂等响应）。"""
@@ -278,10 +392,25 @@ def resolve_approval(
     return {"id": item.id, "resolved": item.resolved, "resolution_text": item.resolution_text}
 
 
+@router.get("/memory/notes")
+def list_active_memory_notes(db: Session = Depends(get_db)) -> dict:
+    """拉取全部活跃记忆条目（供前端对话后无感刷新记忆文件夹）。"""
+    notes = db.scalars(
+        select(MemoryNoteRecord)
+        .where(MemoryNoteRecord.tense != "过去")
+        .order_by(MemoryNoteRecord.updated_at.desc())
+    ).all()
+    profile = db.get(UserProfile, "default_user")
+    return {
+        "wiki_about": profile.wiki_about if profile else "",
+        "memory_notes": [_serialize_memory_note(n) for n in notes],
+    }
+
+
 @router.post("/memory/notes")
 def create_memory_note(req: MemoryNoteCreateRequest, db: Session = Depends(get_db)) -> dict:
-    note = MemoryNoteRecord(
-        id=f"mn_{int(time.time() * 1000)}",
+    note, created_new = upsert_deduplicated_memory_note(
+        db=db,
         folder_id=req.folder_id,
         folder_name=req.folder_name,
         scope_lock=req.scope_lock,
@@ -290,9 +419,54 @@ def create_memory_note(req: MemoryNoteCreateRequest, db: Session = Depends(get_d
         content=req.content,
         origin_hint="客户端手动共编录入",
     )
-    db.add(note)
+    return {
+        **_serialize_memory_note(note),
+        "deduplicated": not created_new,
+    }
+
+
+@router.patch("/memory/notes/{note_id}")
+@router.post("/memory/notes/{note_id}/update")
+def update_memory_note_endpoint(
+    note_id: str,
+    req: MemoryNoteUpdateRequest,
+    db: Session = Depends(get_db),
+) -> dict:
+    note = db.get(MemoryNoteRecord, note_id)
+    if note is None:
+        raise HTTPException(status_code=404, detail="Memory note not found")
+    if req.title is not None and req.title.strip():
+        note.title = req.title.strip()
+    if req.content is not None and req.content.strip():
+        note.content = req.content.strip()
+    if req.tense is not None and req.tense.strip():
+        note.tense = req.tense.strip()
+    vecs = compute_embeddings_batch([f"{note.title} {note.content}"])
+    if vecs:
+        note.embedding_json = json.dumps(vecs[0])
     db.commit()
-    return {"id": note.id, "title": note.title, "scope_lock": note.scope_lock}
+    return _serialize_memory_note(note)
+
+
+@router.delete("/memory/notes/{note_id}")
+@router.post("/memory/notes/{note_id}/delete")
+def delete_memory_note_endpoint(note_id: str, db: Session = Depends(get_db)) -> dict:
+    """将删除的记忆归档为「过去」时态，刷新页面不再出现且 RAG 永久过滤。"""
+    note = db.get(MemoryNoteRecord, note_id)
+    if note is None:
+        return {"id": note_id, "archived": False}
+    note.tense = "过去"
+    note.scope_lock = "🔒 已归档历史"
+    db.commit()
+    return {"id": note.id, "archived": True}
+
+
+@router.delete("/chat/messages")
+@router.post("/chat/messages/clear")
+def clear_session_chat_messages(session_id: str = "main", db: Session = Depends(get_db)) -> dict:
+    res = db.execute(delete(ChatMessageRecord).where(ChatMessageRecord.session_id == session_id))
+    db.commit()
+    return {"session_id": session_id, "deleted": res.rowcount or 0}
 
 
 @router.post("/for-you/{item_id}/feedback")

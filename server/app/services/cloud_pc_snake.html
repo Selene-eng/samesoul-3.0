@@ -1,0 +1,13 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>贪吃蛇</title>
+<style>body{background:#101a30;color:#fff;font-family:system-ui;text-align:center;margin:30px 12px}canvas{background:#172640;max-width:94vw;touch-action:none;border-radius:12px}button{font:inherit;border:0;border-radius:10px;background:#35ce92;padding:12px 22px;margin:5px}p{color:#b6c8de}</style>
+<h1>贪吃蛇</h1><p>方向键或下方按钮控制 · 得分 <b id="score">0</b></p><canvas id="board" width="360" height="360"></canvas><p id="status">点击开始</p>
+<div><button onclick="turn(0,-1)" aria-label="向上">↑</button></div><div><button onclick="turn(-1,0)" aria-label="向左">←</button><button onclick="start()">开始 / 重来</button><button onclick="turn(1,0)" aria-label="向右">→</button></div><div><button onclick="turn(0,1)" aria-label="向下">↓</button></div>
+<script>
+const canvas=document.getElementById('board'),ctx=canvas.getContext('2d');let snake,food,dir,next,timer,score,over=true;
+function spawn(){let empty=[];for(let x=0;x<18;x++)for(let y=0;y<18;y++)if(!snake.some(p=>p[0]===x&&p[1]===y))empty.push([x,y]);if(!empty.length){clearInterval(timer);over=true;document.getElementById('status').textContent='恭喜通关！';return}food=empty[Math.floor(Math.random()*empty.length)]}
+function paint(){ctx.clearRect(0,0,360,360);ctx.fillStyle='#fa9d66';if(food)ctx.fillRect(food[0]*20+2,food[1]*20+2,16,16);ctx.fillStyle='#35ce92';snake.forEach(p=>ctx.fillRect(p[0]*20+1,p[1]*20+1,18,18))}
+function turn(x,y){if(!over&&(x!==-dir[0]||y!==-dir[1]))next=[x,y]}
+function tick(){dir=next;let head=[snake[0][0]+dir[0],snake[0][1]+dir[1]],eat=head[0]===food[0]&&head[1]===food[1],body=eat?snake:snake.slice(0,-1);if(head.some(v=>v<0||v>=18)||body.some(p=>p[0]===head[0]&&p[1]===head[1])){clearInterval(timer);over=true;document.getElementById('status').textContent='游戏结束，点击重来';return}snake.unshift(head);if(eat){score++;document.getElementById('score').textContent=score;spawn()}else snake.pop();paint()}
+function start(){clearInterval(timer);snake=[[7,8],[6,8],[5,8]];dir=[1,0];next=dir;score=0;over=false;document.getElementById('score').textContent='0';document.getElementById('status').textContent='运行中';spawn();paint();timer=setInterval(tick,130)}
+addEventListener('keydown',e=>{const keys={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};if(keys[e.key]){e.preventDefault();turn(...keys[e.key])}});snake=[[7,8],[6,8],[5,8]];spawn();paint();
+</script></html>

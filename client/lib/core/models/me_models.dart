@@ -86,7 +86,7 @@ class DeviceNodeItem {
   final String deviceType;
   final String title;
   final String connectTitle;
-  final String statusText;
+  String statusText;
   final String capabilities;
   bool connected;
   final bool isPrimaryAlwaysOn;
@@ -104,6 +104,7 @@ class AppConnectorEntry {
     this.connected = false,
     this.requiresParentFirst = false,
     this.requiredDeviceId,
+    this.statusMessage,
   });
   final String id;
   final String tier;
@@ -115,6 +116,7 @@ class AppConnectorEntry {
   bool connected;
   final bool requiresParentFirst;
   final String? requiredDeviceId;
+  String? statusMessage;
 }
 
 class SkillMarketItem {
@@ -128,6 +130,7 @@ class SkillMarketItem {
     required this.iconColor,
     this.isOfficial = true,
     this.authorized = true,
+    this.originLabel = '自定义',
   });
   final String id;
   final String slug;
@@ -137,6 +140,7 @@ class SkillMarketItem {
   final IconData icon;
   final Color iconColor;
   final bool isOfficial;
+  final String originLabel;
   bool authorized;
 }
 

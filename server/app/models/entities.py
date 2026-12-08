@@ -8,6 +8,22 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class CloudPcTaskRecord(Base):
+    __tablename__ = "cloud_pc_tasks"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(64), index=True, default="main")
+    task_kind: Mapped[str] = mapped_column(String(32))
+    topic: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(24), default="queued", index=True)
+    execution_mode: Mapped[str] = mapped_column(String(32), default="local_linux")
+    stdout: Mapped[str] = mapped_column(Text, default="")
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    artifacts_json: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
 class UserProfile(Base):
     __tablename__ = "user_profiles"
 
@@ -39,13 +55,14 @@ class ChatMessageRecord(Base):
     is_user: Mapped[bool] = mapped_column(Boolean, default=False)
     text: Mapped[str] = mapped_column(Text, default="")
     tag: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    rich_widget_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    rich_widget_type: Mapped[str | None] = mapped_column(Text, nullable=True)
     quoted_text: Mapped[str | None] = mapped_column(String(256), nullable=True)
     quoted_emoji: Mapped[str | None] = mapped_column(String(16), nullable=True)
     reaction_emoji: Mapped[str | None] = mapped_column(String(16), nullable=True)
     is_proactive_push: Mapped[bool] = mapped_column(Boolean, default=False)
     feedback_state: Mapped[str | None] = mapped_column(String(32), nullable=True)
     media_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_badges_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     trace_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now)
 
@@ -61,6 +78,7 @@ class MemoryNoteRecord(Base):
     title: Mapped[str] = mapped_column(String(200))
     content: Mapped[str] = mapped_column(Text)
     origin_hint: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    embedding_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utc_now)
 
 
@@ -199,6 +217,8 @@ def ensure_media_schema_columns(db: Session) -> None:
         "ALTER TABLE scheduled_tasks ADD COLUMN fire_minute INTEGER",
         "ALTER TABLE scheduled_tasks ADD COLUMN repeat_rule VARCHAR(24) DEFAULT 'NONE'",
         "ALTER TABLE scheduled_tasks ADD COLUMN is_alarm BOOLEAN DEFAULT 1",
+        "ALTER TABLE memory_notes ADD COLUMN embedding_json TEXT",
+        "ALTER TABLE chat_messages ADD COLUMN source_badges_json TEXT",
     ]
     for stmt in alter_stmts:
         try:

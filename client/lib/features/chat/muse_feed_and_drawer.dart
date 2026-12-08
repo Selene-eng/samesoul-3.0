@@ -8,6 +8,7 @@ import '../memory/muse_resource_library_screen.dart';
 import '../work/work_screens.dart';
 import 'chat_screens.dart';
 import 'media_generation_widgets.dart';
+import 'muse_feed_source.dart';
 
 /// 1:1 复刻 Muse 截图 #12：左上角 `=` 圆形浮动菜单按钮
 class MuseCircleMenuButton extends StatelessWidget {
@@ -965,7 +966,7 @@ class MuseFeedScreen extends StatelessWidget {
                                     : '聊聊刚才动态里的「${post.title}」，对我的当前安排有什么建议？',
                               );
                             },
-                            onInfo: () => showSamesoulToast(context, '📌 推荐依据：${post.sourceInfo}'),
+                            onInfo: () => showMuseFeedSource(context, post),
                           ),
                           const Padding(
                             padding: EdgeInsets.symmetric(vertical: 18),
@@ -1034,24 +1035,7 @@ class _MuseFeedPostRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 6),
-              RichText(
-                text: TextSpan(
-                  style: const TextStyle(fontSize: 15, color: Color(0xFF1F2937), height: 1.5),
-                  children: [
-                    if (post.leadText.isNotEmpty) TextSpan(text: post.leadText),
-                    if (post.linkText != null)
-                      TextSpan(
-                        text: post.linkText,
-                        style: const TextStyle(
-                          color: Color(0xFF1D5BD6),
-                          decoration: TextDecoration.underline,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    TextSpan(text: post.tailText),
-                  ],
-                ),
-              ),
+              MuseFeedSourceText(post: post),
 
               // 配图横幅（如现金管理图片卡）
               if (post.photoBannerTitle != null) ...[

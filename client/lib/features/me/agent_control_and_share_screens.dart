@@ -584,7 +584,7 @@ class _AgentControlCenterScreenState extends State<AgentControlCenterScreen> {
             child: Icon(Icons.desktop_windows_rounded, color: Color(0xFF1D6FE8)),
           ),
           title: Text('${state.agentName}的云电脑 (Linux)', style: const TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: const Text('2 vCPU · 4 GB · 1024 GB · 24h 在线运行中'),
+          subtitle: Text(state.cloudPcStatus['message']?.toString() ?? '尚未验证 Linux 执行环境'),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => const CloudComputerDetailScreen()),

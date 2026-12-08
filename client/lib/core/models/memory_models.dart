@@ -80,7 +80,7 @@ class MemoryNoteCard {
     required this.content,
     this.originHint,
   });
-  final String id;
+  String id;
   String title;
   String updatedLabel;
   final int createdOrder;

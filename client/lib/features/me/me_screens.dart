@@ -8,6 +8,8 @@ import '../chat/doubao_rich_outputs.dart';
 import 'agent_control_and_share_screens.dart';
 import 'family_and_mall_screens.dart';
 import 'muse_settings_screens.dart';
+import 'skill_management_widgets.dart';
+import '../personal/personal_features_screen.dart';
 
 /// Tab 4：小同主页与配置中枢（完整对齐《设备》《连接应用：本机·7/云端·68/其他设备·24》《亲密度》《连接聊天工具》《技能与专家》《完整设置》）
 class MeTab extends StatelessWidget {
@@ -349,6 +351,29 @@ class MeTab extends StatelessWidget {
           ),
           const SizedBox(height: 16),
 
+          const SamesoulSectionLabel('记忆 · 相册 · 语音'),
+          SamesoulGroupedList(children: [
+            SamesoulRow(
+              leading: const Icon(Icons.auto_stories_outlined, color: SamesoulColors.brandBlue),
+              title: 'Samesoul记忆、记忆相册与录音手记',
+              subtitle: '管理保存的记忆、照片原件与录音',
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PersonalFeaturesScreen(baseUrl: state.backendBaseUrl))),
+            ),
+            SamesoulRow(
+              leading: const Icon(Icons.graphic_eq, color: SamesoulColors.brandBlue),
+              title: '声纹识别',
+              subtitle: '登记、识别与删除声纹档案',
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PersonalFeaturesScreen(baseUrl: state.backendBaseUrl, initialIndex: 2))),
+            ),
+            SamesoulRow(
+              leading: const Icon(Icons.hearing_outlined, color: SamesoulColors.brandBlue),
+              title: '唤醒词设置',
+              subtitle: '设置唤醒词，测试转写文本匹配',
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PersonalFeaturesScreen(baseUrl: state.backendBaseUrl, initialIndex: 1))),
+            ),
+          ]),
+          const SizedBox(height: 16),
+
           // 3. 家庭、商城、设备、专家·技能·连接器、连接应用、聊天工具、提醒规则
           const SamesoulSectionLabel('家庭空间 · 硬件商城 · 专家生态'),
           SamesoulGroupedList(
@@ -394,7 +419,7 @@ class MeTab extends StatelessWidget {
               SamesoulRow(
                 leading: const Icon(Icons.devices_rounded, color: SamesoulColors.ink),
                 title: '设备',
-                subtitle: '云电脑、手机和其他设备 · Vivo V2415A 与云电脑 24 小时可用',
+                subtitle: '云电脑、手机和其他设备 · 连接状态以后端验证为准',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const DevicesScreen()),
                 ),
@@ -855,7 +880,13 @@ class DevicesScreen extends StatelessWidget {
             ),
             for (final dev in moreMain)
               GestureDetector(
-                onTap: () => _openDeviceSheet(context, state, dev),
+                onTap: () {
+                  if (dev.deviceType == 'cloud_pc') {
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CloudComputerDetailScreen()));
+                  } else {
+                    _openDeviceSheet(context, state, dev);
+                  }
+                },
                 child: Container(
                   margin: const EdgeInsets.only(bottom: 12),
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
@@ -1173,14 +1204,16 @@ class AppConnectorsScreen extends StatelessWidget {
                     children: [
                       Text(item.name, style: SamesoulText.cardTitle),
                       const SizedBox(height: 2),
-                      const SamesoulBadge.ok('✓ 已授权连接 · 写入操作受 Sentinel 门禁保护'),
+                      SamesoulBadge.ok(
+                        item.tier == 'cloud' ? '✓ 已通过服务端连接验证' : '✓ 已连接',
+                      ),
                     ],
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            Text(item.subtitle, style: SamesoulText.body),
+            Text(item.statusMessage ?? item.subtitle, style: SamesoulText.body),
             const SizedBox(height: 16),
             Row(
               children: [
@@ -1193,11 +1226,13 @@ class AppConnectorsScreen extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 SamesoulButton(
-                  label: '断开授权',
-                  onTap: () {
-                    state.toggleAppConnector(item.id);
+                  label: item.tier == 'cloud' ? '重新验证' : '断开连接',
+                  onTap: () async {
                     Navigator.pop(ctx);
-                    showSamesoulToast(context, '已断开「${item.name}」');
+                    final message = await state.toggleAppConnector(item.id);
+                    if (context.mounted) {
+                              showSamesoulToast(context, message);
+                            }
                   },
                 ),
               ],
@@ -1271,7 +1306,7 @@ class AppConnectorsScreen extends StatelessWidget {
     final available = items.where((c) => !c.connected).toList();
 
     return SamesoulGradientScaffold(
-      appBar: AppBar(),
+      appBar: AppBar(actions: [ConnectorRefreshButton(state: state)]),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
         children: [
@@ -1325,7 +1360,7 @@ class AppConnectorsScreen extends StatelessWidget {
                   SamesoulRow(
                     leading: _ConnectorBrandIcon(entry: c),
                     title: c.name,
-                    subtitle: c.subtitle,
+                    subtitle: c.statusMessage ?? c.subtitle,
                     trailing: const Icon(Icons.chevron_right_rounded, size: 23, color: SamesoulColors.secondaryInk),
                     onTap: () => _openAuthorizedSheet(context, state, c),
                   ),
@@ -1349,22 +1384,26 @@ class AppConnectorsScreen extends StatelessWidget {
                       return SamesoulRow(
                         leading: _ConnectorBrandIcon(entry: c),
                         title: c.name,
-                        subtitle: c.subtitle,
-                        onTap: () {
+                        subtitle: c.statusMessage ?? c.subtitle,
+                        onTap: () async {
                           if (!unlocked) {
                             _handleLockedDeviceAppTap(context, state, c);
                           } else {
-                            state.toggleAppConnector(c.id);
-                            showSamesoulToast(context, '已授权连接「${c.name}」 · 亲密度 +20');
+                            final message = await state.toggleAppConnector(c.id);
+                            if (context.mounted) {
+                              showSamesoulToast(context, message);
+                            }
                           }
                         },
                         trailing: GestureDetector(
-                          onTap: () {
+                          onTap: () async {
                             if (!unlocked) {
                               _handleLockedDeviceAppTap(context, state, c);
                             } else {
-                              state.toggleAppConnector(c.id);
-                              showSamesoulToast(context, '已授权连接「${c.name}」 · 亲密度 +20');
+                              final message = await state.toggleAppConnector(c.id);
+                              if (context.mounted) {
+                                showSamesoulToast(context, message);
+                              }
                             }
                           },
                           child: Container(
@@ -1887,51 +1926,19 @@ class ChatChannelsScreen extends StatelessWidget {
 class SkillsMarketScreen extends StatelessWidget {
   const SkillsMarketScreen({super.key});
 
-  void _openCreateSkillModal(BuildContext context, SamesoulAppState state, {required bool isLocalImport}) {
-    final slugCtrl = TextEditingController(text: isLocalImport ? 'arxiv-daily-digest' : 'client-visit-brief');
-    final titleCtrl = TextEditingController(text: isLocalImport ? '本地技能包：arXiv 论文精读简报' : '客户拜访前 10 分钟速览');
-    final descCtrl = TextEditingController(
-      text: isLocalImport
-          ? '每天早上从最新论文中筛出与你研究主题最相关的 3 篇，说明创新点与局限。'
-          : '检测到拜访日程前 10 分钟，自动调取客户人物页与过往报价承诺播报到耳机。',
-    );
-    showDialog<void>(
+  Future<void> _openCreateSkillModal(
+    BuildContext context,
+    SamesoulAppState state, {
+    required bool isLocalImport,
+  }) async {
+    final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(isLocalImport ? '导入本地技能包' : '创建你的专属技能', style: SamesoulText.cardTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: slugCtrl,
-              decoration: const InputDecoration(labelText: '技能标识 (Slug)', border: OutlineInputBorder(), isDense: true),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: titleCtrl,
-              decoration: const InputDecoration(labelText: '技能名称', border: OutlineInputBorder(), isDense: true),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: descCtrl,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: '触发条件与工作流说明', border: OutlineInputBorder()),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          FilledButton(
-            onPressed: () {
-              state.addNewSkill(slug: slugCtrl.text, title: titleCtrl.text, desc: descCtrl.text);
-              Navigator.pop(ctx);
-              showSamesoulToast(context, '技能已导入并自动开启最小记忆隔离锁');
-            },
-            child: Text(isLocalImport ? '导入启用' : '创建'),
-          ),
-        ],
-      ),
+      barrierDismissible: false,
+      builder: (_) => SkillEditorDialog(state: state, isImport: isLocalImport),
     );
+    if (saved == true && context.mounted) {
+      showSamesoulToast(context, '技能已保存并启用，助理可在对话中按需使用');
+    }
   }
 
   @override
@@ -1971,6 +1978,7 @@ class SkillsMarketScreen extends StatelessWidget {
           ),
         ),
         actions: [
+          if (hubTab == 2) ConnectorRefreshButton(state: state),
           if (hubTab == 0)
             Padding(
               padding: const EdgeInsets.only(right: 12),
@@ -2017,7 +2025,7 @@ class SkillsMarketScreen extends StatelessWidget {
                     children: [
                       Icon(Icons.folder_open_rounded, size: 20),
                       SizedBox(width: 10),
-                      Text('导入本地技能包'),
+                      Text('导入 SKILL.md'),
                     ],
                   ),
                 ),
@@ -2610,76 +2618,170 @@ class _WorkBuddySkillsTabView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
-      children: [
-        const Text('给你的助理提供特定领域知识和工作流（每个技能均受🔒记忆可见范围限制）', style: SamesoulText.rowSubtitle),
-        const SizedBox(height: 14),
-        for (final sk in state.skillsMarket) ...[
-          SamesoulCard(
-            color: SamesoulColors.solidSurface.withValues(alpha: 0.92),
-            onTap: () {
-              state.toggleSkillAuthorized(sk.id);
-              showSamesoulToast(context, sk.authorized ? '已启用技能「${sk.slug}」' : '已停用技能「${sk.slug}」');
-            },
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(11),
-                    border: Border.all(color: SamesoulColors.line),
-                  ),
-                  child: Icon(sk.icon, size: 21, color: sk.iconColor),
+    return RefreshIndicator(
+      onRefresh: state.refreshSkills,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  '已保存的知识与工作流，开启后可由助理按需读取',
+                  style: SamesoulText.rowSubtitle,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(child: Text(sk.slug, style: SamesoulText.rowTitle)),
-                          SamesoulSwitch(
-                            value: sk.authorized,
-                            onChanged: (_) => state.toggleSkillAuthorized(sk.id),
-                          ),
-                        ],
-                      ),
-                      Text(sk.title, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: SamesoulColors.ink)),
-                      const SizedBox(height: 3),
-                      Text(sk.triggerDesc, style: SamesoulText.rowSubtitle),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: [
-                          Text(
-                            sk.isOfficial ? '系统内置' : '自定义导入',
-                            style: const TextStyle(fontSize: 11.5, color: SamesoulColors.mutedInk, fontWeight: FontWeight.w600),
-                          ),
-                          if (!sk.authorized)
-                            const Text('未授权', style: TextStyle(fontSize: 11.5, color: SamesoulColors.danger, fontWeight: FontWeight.w700)),
-                          Text('🔒 可见：${sk.scopeLock}', style: const TextStyle(fontSize: 11.5, color: SamesoulColors.brand)),
-                        ],
-                      ),
-                    ],
-                  ),
+              ),
+              if (state.skillsLoading)
+                const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                IconButton(
+                  tooltip: '刷新技能',
+                  onPressed: state.refreshSkills,
+                  icon: const Icon(Icons.refresh_rounded),
                 ),
-              ],
-            ),
+            ],
           ),
-          const SizedBox(height: 10),
+          Text(
+            '共 ${state.skillsMarket.length} 个 · 已启用 ${state.skillsMarket.where((s) => s.authorized).length} 个',
+            style: SamesoulText.rowSubtitle,
+          ),
+          if (state.skillsError != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                state.skillsError!,
+                style: const TextStyle(color: SamesoulColors.danger),
+              ),
+            ),
+          if (state.skillsMarket.isEmpty && !state.skillsLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: Text(
+                '还没有读取到已安装技能。\n可点击刷新，或通过右上角 + 创建和导入技能。',
+                textAlign: TextAlign.center,
+                style: SamesoulText.rowSubtitle,
+              ),
+            ),
+          const SizedBox(height: 14),
+          for (final sk in state.skillsMarket) ...[
+            SamesoulCard(
+              color: SamesoulColors.solidSurface.withValues(alpha: 0.92),
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (_) => SkillDetailDialog(state: state, skill: sk),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(11),
+                      border: Border.all(color: SamesoulColors.line),
+                    ),
+                    child: Icon(sk.icon, size: 21, color: sk.iconColor),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                sk.slug,
+                                style: SamesoulText.rowTitle,
+                              ),
+                            ),
+                            if (state.isSkillSaving(sk.id))
+                              const Padding(
+                                padding: EdgeInsets.all(10),
+                                child: SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                              )
+                            else
+                              SamesoulSwitch(
+                                value: sk.authorized,
+                                onChanged: (_) async {
+                                  final message = await state
+                                      .toggleSkillAuthorized(sk.id);
+                                  if (context.mounted) {
+                                    showSamesoulToast(context, message);
+                                  }
+                                },
+                              ),
+                          ],
+                        ),
+                        Text(
+                          sk.title,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: SamesoulColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(sk.triggerDesc, style: SamesoulText.rowSubtitle),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            Text(
+                              sk.originLabel,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: SamesoulColors.mutedInk,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            if (!sk.authorized)
+                              const Text(
+                                '已停用',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: SamesoulColors.danger,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            Text(
+                              '范围：${sk.scopeLock}',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: SamesoulColors.brand,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
 
 /// WorkBuddy「连接器」内嵌总览子视图（直接切换 本机·7 | 云端·68 | 其他设备·24）
+
 class _WorkBuddyConnectorsInlineView extends StatelessWidget {
   const _WorkBuddyConnectorsInlineView({required this.state});
   final SamesoulAppState state;
@@ -2721,7 +2823,7 @@ class _WorkBuddyConnectorsInlineView extends StatelessWidget {
                   return SamesoulRow(
                     leading: _ConnectorBrandIcon(entry: c),
                     title: c.name,
-                    subtitle: c.subtitle,
+                    subtitle: c.statusMessage ?? c.subtitle,
                     trailing: c.connected
                         ? const SamesoulBadge.ok('已授权')
                         : Container(
@@ -2739,13 +2841,15 @@ class _WorkBuddyConnectorsInlineView extends StatelessWidget {
                               ),
                             ),
                           ),
-                    onTap: () {
+                    onTap: () async {
                       if (!unlocked && c.requiredDeviceId != null) {
                         Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DevicesScreen()));
                         showSamesoulToast(context, '请先连接对应设备即可解锁该连接器');
                       } else {
-                        state.toggleAppConnector(c.id);
-                        showSamesoulToast(context, c.connected ? '已授权连接「${c.name}」' : '已断开「${c.name}」');
+                        final message = await state.toggleAppConnector(c.id);
+                        if (context.mounted) {
+                          showSamesoulToast(context, message);
+                        }
                       }
                     },
                   );

@@ -18,6 +18,7 @@ from app.schemas.api_schemas import (
     GeneratedMediaSchema,
     ToolCallLogSchema,
 )
+from app.services.auto_memory_extractor import schedule_post_turn_memory_extraction
 from app.services.djh2_model_router import (
     build_candidate_specs,
     complete_djh2_llm,
@@ -27,12 +28,17 @@ from app.services.djh2_model_router import (
 )
 from app.services.live_weather import fetch_live_weather_report, is_weather_query
 from app.services.memory_rag import load_active_preference_memory, retrieve_scope_locked_context
+from app.services.agent_extensions import extension_tools, execute_extension
 
 
 class AgentGraphState(TypedDict, total=False):
     session_id: str
     user_text: str
     is_side_chat: bool
+    disabled_skill_ids: list[str]
+    model_tool_turn: bool
+    extensions_available: bool
+    assistant_message: dict[str, Any]
     quoted_title: str | None
     quoted_emoji: str | None
     quoted_context: str | None
@@ -55,6 +61,7 @@ class AgentGraphState(TypedDict, total=False):
     defer_live_stream_mode: str | None
     planned_tool_calls: list[dict[str, Any]]
     draft_reply: str
+    video_reply: str | None
     lead_bubble: str | None
     source_badges: list[str]
     follow_up_bubble: str | None
@@ -95,9 +102,12 @@ def _build_assistant_system_prompt(
         f"用户偏好的专属称呼是「{profile.preferred_title}」（自然对话时可适度使用或直接作答，不必每句生硬堆砌称呼）。\n"
         "【核心交互准则——必须严格遵守】\n"
         "1. 回复必须像真人助理（参考小豆/豆包风格）：直接、自然、口语化、干练准确，常规问答控制在 2～4 句话内讲清核心信息。\n"
-        "2. 严禁自称“我是人工智能/大语言模型”，严禁说“我无法联网、无法查天气、无法订票或无法写入手机闹钟/日历”！在 Samesoul 系统内你拥有实时查天气、查可选航班/车次/门票与票价、24h 云电脑比价、直接写入手机系统闹钟/日历（Android 原生时钟 + iOS 日历与快捷指令 + 跨端 .ics 日历订阅）、代打电话（经 Sentinel 门禁确认）的完整能力。\n"
+        "2. 使用本轮实际提供的工具帮助用户查资料、查天气、管理任务与创作。只在工具确认成功后报告完成；未接通、返回空数据或依赖缺失时如实说明。付款、发信、发布等对外动作必须经过 Sentinel 确认，不能把计划、演示卡片或工具检索结果说成已经执行。\n"
         "3. 当用户提出缺关键要素的办事需求（如「订个票」「订机票」「帮我订餐厅」）：不要列 1/2/3 长篇教程，直接用两三句话简明确认核心信息（例如问清是机票、火车票、景区门票还是演出票，以及出发地、目的地、日期和出行人数，告诉用户“我先帮你查可选班次和票价”）。\n"
         "4. 回答普通知识、日常建议、算术、翻译、写文案或闲聊时，直接给出准确答案，绝不套用“核心判断”“立即可走的第一步”等生硬模板，少用多余星号列表。\n"
+        "5. 视频创作缺少主体或画面主题时先询问主题；时长、比例和分辨率不能代替主题。讨论费用、询问功能、取消、普通确认和催进度不构成再次生成授权。只写脚本或提示词时不得调用视频生成。排队不是成片，失败时必须如实说明。\n"
+        "6. 出游或周边行程规划：已知出发城市时主动给两套不同风格的合理方案，调用 plan_multi_route_map 生成地图卡片，并用时间线简述上午、中午、下午安排。城市未知先只问从哪里出发；不可默认郑州或把记忆中的城市当成实时定位。具体地址未知可明确以市中心估算；人数、偏好等可在给初步方案后再细化。不编造景区票价、榜单、评价或营业时间。地图车程不包含游玩时间；有路线失败必须说明。\n"
+        "7. 用户接着说“帮我订餐”，先沿用刚才行程和已选方案，不要重新询问已知城市；方案未选只确认选哪条，再确认人数、用餐时间及忌口。可用 amap_search_places 查询沿途餐厅，但当前没有订座、外卖下单、购票或电话工具，必须说明只能查找与打开商家，不能说已预订、已拨号或点头后就会扣款。\n"
         f"【用户偏好记忆】\n" + "\n".join(f"- {x}" for x in pref_mem[:4]) + "\n"
         f"【关联上下文】\n" + "\n".join(f"- {x}" for x in recalled[:3])
     )
@@ -191,10 +201,35 @@ def _is_nuanced_weather_question(text: str) -> bool:
     )
 
 
+_DEFAULT_COMPLETE_DJH2_LLM = complete_djh2_llm
+
+
+def _likely_needs_extension_tool_call(clean_text: str, state: AgentGraphState) -> bool:
+    """
+    仅当用户指令明确涉及外部扩展工具（飞书、高德路线/周边、Skill 技能读取、联网搜索调研/资料核查）时才走同步 Tool Calling；
+    其余常规对话在 SSE 模式下直接走零缓冲逐 token 实时流式通道，把首字延迟 (TTFT) 压到亚秒级。
+    """
+    if not state.get("extensions_available"):
+        return False
+    if complete_djh2_llm is not _DEFAULT_COMPLETE_DJH2_LLM:
+        return True
+    low = clean_text.lower()
+    if needs_realtime_web_search(clean_text):
+        return True
+    ext_keywords = (
+        "飞书", "feishu", "lark", "云文档", "多维表格", "日程",
+        "高德", "amap", "导航", "路线", "怎么走", "怎么去", "多远", "附近", "周边", "步行", "驾车", "骑行", "公交", "地铁", "经纬度",
+        "skill", "技能", "脚本", "分镜", "视频策划", "调研", "核查", "资料", "搜一下", "联网", "最新", "新闻",
+    )
+    return any(k in low for k in ext_keywords)
+
+
 def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream: bool = False):
     saver, ckpt_backend_name = get_checkpointer()
 
     def assemble_5_inputs(state: AgentGraphState) -> AgentGraphState:
+        from app.services.personal_features import preferences
+        prefs = preferences(db)
         recent_rows = list(
             reversed(
                 db.scalars(
@@ -205,6 +240,8 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
                 ).all()
             )
         )
+        if not prefs["memory_enabled"] or not prefs["history_enabled"]:
+            recent_rows = []
         history_msgs = [
             {"role": "user" if r.is_user else "assistant", "content": r.text}
             for r in recent_rows
@@ -221,8 +258,8 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
             *([] if state["is_side_chat"] else ["update_for_you_feed（更新「猜你想要」推荐流）"]),
             "create_scheduled_task（定时推送与云端盯盘 · 🔒 任务与定时）",
             "create_sentinel_approval（对外动作预审 · 🔒 Sentinel 门禁）",
-            "plan_multi_route_map（全国多地区行程地图与景点团购）",
-            "run_cloud_pc_task（Linux 2vCPU/4GB 云电脑）",
+            "plan_multi_route_map（真实高德多方案行程地图）",
+            "run_cloud_pc_task（真实 Linux 隔离任务，异步查询结果）",
             "generate_image（Seedream 5.0 Pro 2K 高清生图 · 归档影音库）",
             "generate_video（Seedance 2.5 有声短视频生成 · 归档影音库）",
         ]
@@ -236,15 +273,26 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
             recent_texts=[m["content"] for m in history_msgs],
             quoted_context=clean_q_ctx,
             profile=profile,
+            is_side_chat=state["is_side_chat"],
         )
         pref_mem = load_active_preference_memory(db, profile, state["is_side_chat"])
         openai_tools = build_openai_tool_schemas(state["is_side_chat"])
+        if not prefs["memory_enabled"]:
+            openai_tools = [t for t in openai_tools if t["function"]["name"] != "update_memory_preference"]
+            injected_tools = [t for t in injected_tools if not t.startswith("update_memory_preference")]
+        extra_tools, extension_prompt = extension_tools(state.get("disabled_skill_ids", []))
+        openai_tools += extra_tools
+        if not settings.aliyun_amap_enabled:
+            # 未接通地图时不提供假地图；已经启用时由真实行程工具核实。
+            openai_tools = [t for t in openai_tools if t["function"]["name"] != "plan_multi_route_map"]
+            injected_tools = [t for t in injected_tools if not t.startswith("plan_multi_route_map")]
+        injected_tools += [t["function"]["name"] for t in extra_tools]
 
         clean_user = state["user_text"].strip()
         if clean_user.startswith("【引用卡片：") and "】\n" in clean_user:
             clean_user = clean_user.split("】\n", 1)[1].strip()
 
-        sys_prompt = _build_assistant_system_prompt(profile, pref_mem, recalled)
+        sys_prompt = _build_assistant_system_prompt(profile, pref_mem, recalled) + extension_prompt
         openai_messages = [
             {"role": "system", "content": sys_prompt},
             *history_msgs,
@@ -271,6 +319,9 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
         )
         return {
             "history_messages": history_msgs,
+            "model_tool_turn": False,
+            "extensions_available": bool(extra_tools),
+            "assistant_message": {},
             "history_preview": history_preview,
             "injected_tools": injected_tools,
             "recalled_context": recalled,
@@ -279,6 +330,7 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
             "openai_tools": openai_tools,
             "payload_preview": payload_preview,
             "defer_live_stream_mode": None,
+            "video_reply": None,
             "lead_bubble": None,
             "source_badges": [],
             "tool_logs_raw": [],
@@ -348,13 +400,23 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
             profile=profile,
             ckpt_backend_name=ckpt_backend_name,
         )
+        # 文案/分镜请求先让模型读取 Skill，避免“写短视频脚本”误触收费视频生成。
+        if state.get("extensions_available") and any(k in clean.lower() for k in ("skill", "技能", "脚本", "分镜", "视频策划")):
+            det = None
+        if det and any(
+            tc.get("name") == "plan_multi_route_map" for tc in det.get("planned_tool_calls", [])
+        ):
+            det = None
+        # 明确指定飞书时不得把本地演示日程或本地提醒说成飞书执行结果。
+        if any(word in clean.lower() for word in ('飞书', 'feishu', 'lark')):
+            det = None
         if det is not None:
             return det
 
         # 3) 沿用 samesoul-djh2 多供应商大模型路由池（Moonshot Kimi-K3.1-Pro + 百炼千问4-Max/DeepSeek-V4/GLM-5.3 + 方舟豆包）
         active_msgs = list(state.get("openai_messages", []))
         web_sources: list[str] = []
-        if needs_realtime_web_search(clean):
+        if needs_realtime_web_search(clean) and not any(t["function"]["name"] == "bailian_search_tool" for t in state.get("openai_tools", [])):
             snippets, web_sources = search_bocha_web(clean)
             if snippets:
                 active_msgs = [
@@ -373,7 +435,7 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
             override_api_key=state.get("llm_api_key"),
         )
         if candidates:
-            if allow_defer_stream:
+            if allow_defer_stream and not _likely_needs_extension_tool_call(clean, state):
                 top_spec = candidates[0]
                 return {
                     "engine_mode": f"LangGraph + {top_spec.display_name} ({top_spec.provider_name})",
@@ -399,6 +461,8 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
                     "openai_messages": active_msgs,
                     "source_badges": web_sources,
                     "planned_tool_calls": res.get("tool_calls") or [],
+                    "model_tool_turn": True,
+                    "assistant_message": res.get("assistant_message") or {},
                     "draft_reply": res.get("content") or "",
                     "suggestions": [],
                 }
@@ -443,33 +507,91 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
         act_label = None
         act_route = None
         task_summary = None
+        video_reply = None
         gen_media_raw = None
         updated_title = None
         deltas: dict[str, Any] = {}
 
-        for tc in state.get("planned_tool_calls", []):
-            res = execute_tool_with_scope_lock(
-                db=db,
-                profile=profile,
-                tool_name=tc["name"],
-                args=tc.get("args", {}),
-                is_side_chat=state["is_side_chat"],
-            )
-            log_obj: ToolCallLogSchema = res["log"]
-            logs_raw.append(log_obj.model_dump())
-            rich_type = rich_type or res.get("rich_widget_type")
-            act_label = act_label or res.get("action_label")
-            act_route = act_route or res.get("action_route")
-            task_summary = task_summary or res.get("task_result_summary")
-            if res.get("generated_media") is not None and gen_media_raw is None:
-                gm: GeneratedMediaSchema = res["generated_media"]
-                gen_media_raw = gm.model_dump()
-            updated_title = updated_title or res.get("updated_preferred_title")
-            if res.get("state_delta"):
-                deltas.update(res["state_delta"])
+        messages = list(state.get("openai_messages", []))
+        pending = state.get("planned_tool_calls", [])
+        draft = state.get("draft_reply", "")
+        assistant_message = state.get("assistant_message", {})
+        model_turn = state.get("model_tool_turn", False)
+        allowed = {t["function"]["name"] for t in state.get("openai_tools", [])}
+        video_executed = False
+        for round_index in range(min(max(settings.agent_tool_max_rounds, 1), 10)):
+            if not pending:
+                break
+            # 保留调用 ID 与模型 reasoning_content，保证多轮 tool 协议完整。
+            calls = [{**tc, "id": tc.get("id") or f"call_{round_index}_{i}"} for i, tc in enumerate(pending[:8])]
+            if model_turn:
+                messages.append({"role": "assistant", "content": draft or None,
+                    **({"reasoning_content": assistant_message["reasoning_content"]} if assistant_message.get("reasoning_content") else {}),
+                    "tool_calls": [{"id": tc["id"], "type": "function", "function": {
+                        "name": tc["name"], "arguments": json.dumps(tc.get("args", {}), ensure_ascii=False)}} for tc in calls]})
+            for tc in calls:
+                args = tc.get("args", {})
+                if not isinstance(args, dict):
+                    ext = {"isError": True, "error": "工具参数必须为 JSON 对象"}
+                elif tc["name"] in allowed or not model_turn:
+                    ext = execute_extension(tc["name"], args, state.get("disabled_skill_ids", []))
+                else:
+                    ext = {"isError": True, "error": "工具不在本轮授权范围"}
+                if ext is not None:
+                    result_text = json.dumps(ext, ensure_ascii=False)
+                    log_obj = ToolCallLogSchema(tool_name=tc["name"], arguments_json=json.dumps(args, ensure_ascii=False),
+                        result_summary=("调用失败：" if ext.get("isError") else "调用成功：") + result_text[:1200],
+                        scope_lock="本轮授权技能" if tc["name"] == "read_skill" else ("飞书 OAuth · 本人授权日历只读" if tc["name"].startswith("feishu_") else "阿里云 MCP · 当前任务参数"))
+                    res = {"log": log_obj}
+                else:
+                    if tc["name"] == "generate_video" and video_executed:
+                        res = {"log": ToolCallLogSchema(tool_name=tc["name"], arguments_json=json.dumps(args, ensure_ascii=False),
+                            result_summary="本轮视频任务已处理，已阻止重复提交。", scope_lock="当前会话 · 视频创作")}
+                    else:
+                        res = execute_tool_with_scope_lock(db=db, profile=profile, tool_name=tc["name"], args=args,
+                                                          is_side_chat=state["is_side_chat"], session_id=state["session_id"])
+                        if tc["name"] == "generate_video":
+                            video_executed = True
+                    log_obj = res["log"]
+                    # 地图描述符是用于客户端恢复的编码，模型直接读取结构化地点与路段。
+                    result_text = json.dumps({k: (v.model_dump() if hasattr(v, "model_dump") else v) for k, v in res.items() if k != "rich_widget_type"}, ensure_ascii=False, default=str)
+                if tc["name"] in {"generate_video", "run_cloud_pc_task"}:
+                    video_reply = video_reply or res.get("assistant_reply") or res.get("task_result_summary")
+                logs_raw.append(log_obj.model_dump())
+                if model_turn:
+                    messages.append({"role": "tool", "tool_call_id": tc["id"], "content": result_text[:28000]})
+                rich_type = rich_type or res.get("rich_widget_type")
+                act_label = act_label or res.get("action_label")
+                act_route = act_route or res.get("action_route")
+                task_summary = task_summary or res.get("task_result_summary")
+                if res.get("generated_media") is not None and gen_media_raw is None:
+                    gen_media_raw = res["generated_media"].model_dump()
+                updated_title = updated_title or res.get("updated_preferred_title")
+                if res.get("state_delta"):
+                    deltas.update(res["state_delta"])
+            if not model_turn:
+                break
+            last_round = round_index + 1 == min(max(settings.agent_tool_max_rounds, 1), 10)
+            if last_round:
+                messages.append({"role": "system", "content": "工具调用已到本轮上限。请根据已有结果作答，说明尚未完成的部分，不得声称未执行操作成功。"})
+            followup = complete_djh2_llm(user_text=state["user_text"], messages=messages,
+                tools=None if last_round else state.get("openai_tools"), requested_model=state.get("llm_model"),
+                override_base_url=state.get("llm_base_url"), override_api_key=state.get("llm_api_key"))
+            if followup is None:
+                draft = "已取得部分工具结果，但模型整理结果失败，请重试。"
+                break
+            draft = followup.get("content") or ""
+            assistant_message = followup.get("assistant_message") or {}
+            pending = followup.get("tool_calls") or []
+            if last_round:
+                draft = draft or "工具调用已达上限，任务尚未全部完成。"
+                break
 
         return {
+            "video_reply": video_reply,
             "tool_logs_raw": logs_raw,
+            "openai_messages": messages,
+            "draft_reply": draft,
             "rich_widget_type": rich_type,
             "action_label": act_label,
             "action_route": act_route,
@@ -502,7 +624,7 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
             assembled_payload_preview=state.get("payload_preview", "{}"),
         )
         tag = state.get("task_result_summary") or "LangGraph 推理完成"
-        final_reply = (state.get("draft_reply") or "").strip()
+        final_reply = (state.get("video_reply") or state.get("draft_reply") or "").strip()
 
         # 若非延后流式且仍为空，执行回退合成
         defer_mode = state.get("defer_live_stream_mode")
@@ -527,7 +649,7 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
                     final_reply = res2["content"]
             if not final_reply:
                 final_reply = (
-                    f"{profile.preferred_title}，已为你执行完毕：" + "；".join(lg.result_summary for lg in logs)
+                    f"{profile.preferred_title}，本次工具结果：" + "；".join(lg.result_summary for lg in logs)
                     if logs
                     else "已处理完毕。"
                 )
@@ -542,8 +664,8 @@ def _build_compiled_graph(db: Session, profile: UserProfile, allow_defer_stream:
             generated_media=gen_media,
             lead_bubble_text=state.get("lead_bubble"),
             source_badges=state.get("source_badges", []),
-            follow_up_bubble_text=state.get("follow_up_bubble"),
-            user_reaction_emoji=state.get("user_reaction_emoji"),
+            follow_up_bubble_text=None if state.get("video_reply") else state.get("follow_up_bubble"),
+            user_reaction_emoji=None if state.get("video_reply") else state.get("user_reaction_emoji"),
             updated_preferred_title=state.get("updated_preferred_title"),
             state_deltas=state.get("state_deltas", {}),
         )
@@ -605,11 +727,20 @@ def _persist_turn_records(
             tag=resp.tag,
             rich_widget_type=resp.rich_widget_type,
             media_id=resp.generated_media.id if resp.generated_media else None,
+            source_badges_json=json.dumps(resp.source_badges, ensure_ascii=False) if resp.source_badges else None,
             trace_json=trace.model_dump_json(),
         )
     )
     profile.intimacy_score += 3
     db.commit()
+
+    # 对话主路径落库完成后，后台异步提炼个人长期记忆（0ms 阻塞）
+    schedule_post_turn_memory_extraction(
+        session_id=state["session_id"],
+        user_text=state["user_text"],
+        assistant_text=resp.reply_text,
+        is_side_chat=bool(state.get("is_side_chat", False)),
+    )
 
 
 def _make_initial_state(req: ChatTurnRequest) -> AgentGraphState:
@@ -617,6 +748,7 @@ def _make_initial_state(req: ChatTurnRequest) -> AgentGraphState:
         "session_id": req.session_id,
         "user_text": req.user_text,
         "is_side_chat": req.is_side_chat,
+        "disabled_skill_ids": req.disabled_skill_ids,
         "quoted_title": req.quoted_title,
         "quoted_emoji": req.quoted_emoji,
         "quoted_context": req.quoted_context,

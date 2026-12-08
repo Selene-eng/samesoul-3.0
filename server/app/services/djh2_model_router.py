@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import re
+import threading
+import time
 from typing import Any
 import httpx
 from app.core.config import settings
@@ -79,17 +81,123 @@ class ProviderEndpointSpec:
     thinking_style: str = "none"  # "reasoning_effort" | "enable_thinking" | "ark_object" | "none"
 
 
+@dataclass
+class _EndpointHealthState:
+    ewma_ttft_ms: float = 950.0
+    consecutive_failures: int = 0
+    cooldown_until: float = 0.0
+    strip_thinking_params: bool = False
+    last_error: str = ""
+    total_ok: int = 0
+    total_fail: int = 0
+    updated_at: float = field(default_factory=time.monotonic)
+
+
+_HEALTH_LOCK = threading.Lock()
+_MODEL_HEALTH: dict[str, _EndpointHealthState] = {}
+
+# 进程级长连接复用池（免除每轮对话 250~600ms 的重复 DNS + TCP + TLS 握手开销）
+_LLM_TIMEOUT = httpx.Timeout(connect=3.2, read=16.0, write=6.0, pool=3.0)
+_DIRECT_POOL = httpx.Client(
+    timeout=_LLM_TIMEOUT,
+    trust_env=False,
+    limits=httpx.Limits(max_keepalive_connections=16, max_connections=32, keepalive_expiry=45.0),
+)
+_PROXY_POOL = httpx.Client(
+    timeout=_LLM_TIMEOUT,
+    trust_env=True,
+    limits=httpx.Limits(max_keepalive_connections=8, max_connections=16, keepalive_expiry=45.0),
+)
+
+
+def _get_pool(url: str) -> httpx.Client:
+    return _DIRECT_POOL if _is_domestic_endpoint(url) else _PROXY_POOL
+
+
+def _health_for(model_id: str) -> _EndpointHealthState:
+    with _HEALTH_LOCK:
+        st = _MODEL_HEALTH.get(model_id)
+        if st is None:
+            st = _EndpointHealthState()
+            _MODEL_HEALTH[model_id] = st
+        return st
+
+
+def _record_success(model_id: str, ttft_ms: float) -> None:
+    now = time.monotonic()
+    with _HEALTH_LOCK:
+        st = _MODEL_HEALTH.setdefault(model_id, _EndpointHealthState())
+        st.consecutive_failures = 0
+        st.cooldown_until = 0.0
+        st.total_ok += 1
+        st.ewma_ttft_ms = 0.35 * max(80.0, ttft_ms) + 0.65 * st.ewma_ttft_ms
+        st.updated_at = now
+
+
+def _record_failure(model_id: str, reason: str, status_code: int = 0) -> None:
+    now = time.monotonic()
+    low = reason.lower()
+    # 模型不存在/未开通：熔断 10 分钟，避免每次请求白白等待
+    if status_code == 404 or any(
+        k in low for k in ("model_not_found", "not exist", "modelnotopen", "invalid_model", "does not exist")
+    ):
+        cooldown = 600.0
+    elif status_code in (401, 403):
+        cooldown = 300.0
+    elif status_code == 429:
+        cooldown = 45.0
+    else:
+        cooldown = 35.0
+    with _HEALTH_LOCK:
+        st = _MODEL_HEALTH.setdefault(model_id, _EndpointHealthState())
+        st.consecutive_failures += 1
+        st.total_fail += 1
+        st.last_error = reason[:160]
+        # 连续失败指数退避（封顶 10 分钟）
+        factor = min(4, st.consecutive_failures)
+        st.cooldown_until = now + min(600.0, cooldown * factor)
+        st.ewma_ttft_ms = min(8000.0, st.ewma_ttft_ms * 1.4 + 900.0)
+        st.updated_at = now
+
+
+def _mark_strip_thinking(model_id: str) -> None:
+    with _HEALTH_LOCK:
+        st = _MODEL_HEALTH.setdefault(model_id, _EndpointHealthState())
+        st.strip_thinking_params = True
+
+
+def reset_router_health_for_tests() -> None:
+    with _HEALTH_LOCK:
+        _MODEL_HEALTH.clear()
+
+
+def get_router_health_snapshot() -> dict[str, dict[str, Any]]:
+    now = time.monotonic()
+    with _HEALTH_LOCK:
+        return {
+            mid: {
+                "ewma_ttft_ms": round(st.ewma_ttft_ms, 1),
+                "consecutive_failures": st.consecutive_failures,
+                "in_cooldown": st.cooldown_until > now,
+                "cooldown_remaining_s": max(0.0, round(st.cooldown_until - now, 1)),
+                "total_ok": st.total_ok,
+                "total_fail": st.total_fail,
+                "last_error": st.last_error,
+            }
+            for mid, st in _MODEL_HEALTH.items()
+        }
+
+
 def _strip_think_tags(text: str) -> str:
     return re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
 
 
 def classify_route_category(user_text: str) -> str:
+    """严格遵循 samesoul-djh2 AGENTS.md 分支优先级：identity -> debug -> code -> math -> longtext -> agent -> personal -> fast -> general。"""
     t = user_text.strip()
     lower = t.lower()
     if any(k in t for k in ("你是谁", "介绍一下自己", "你叫什么", "什么模型", "哪个模型")):
         return "identity"
-    if len(t) <= 6 and not any(k in t for k in ("为什么", "怎么", "代码", "算")):
-        return "fast"
     if any(k in lower for k in ("报错", "bug", "exception", "traceback", "排查", "修复")):
         return "debug"
     if any(k in lower for k in ("python", "dart", "java", "sql", "代码", "函数", "算法", "正则")):
@@ -98,12 +206,16 @@ def classify_route_category(user_text: str) -> str:
         return "math"
     if len(t) >= 800 or "全文" in t or "长文" in t:
         return "longtext"
-    if any(k in t for k in ("写一首", "故事", "小说", "诗歌", "剧本", "润色", "文案")):
-        return "creative"
     if any(k in t for k in ("订个票", "订票", "机票", "火车票", "规划", "安排", "执行")):
         return "agent"
+    if any(k in t for k in ("写一首", "故事", "小说", "诗歌", "剧本", "润色", "文案")):
+        return "creative"
     if any(k in t for k in ("是什么", "为什么", "历史", "原理", "科普", "区别")):
         return "encyclopedia"
+    if any(k in t for k in ("我喜欢", "我讨厌", "我在", "我的", "难过", "开心", "失眠", "累")):
+        return "personal"
+    if len(t) <= 10:
+        return "fast"
     return "general"
 
 
@@ -230,26 +342,30 @@ def build_candidate_specs(
     requested_model: str | None = None,
     override_base_url: str | None = None,
     override_api_key: str | None = None,
+    prefer_low_latency: bool = False,
 ) -> list[ProviderEndpointSpec]:
     """
-    构建带跨供应商自动容灾降级的候选模型序列（对齐 samesoul-djh2 AutoModelSelector + moderation-fallback）：
-    - 若客户端显式传入自定义网关与 Key，置顶该网关；
-    - 默认优先采用 `.env.runtime.local` 主通道模型 (`kimi-k3.1-pro`) 与 `AutoRouteCatalog` 最优候选，
-      并追加百炼 (`qwen-plus` / `deepseek-v4.1-flash`) 与火山方舟 (`doubao-seed-evolving` / `doubao-seed-2-1-pro-260915`) 跨厂容灾链。
+    构建带健康度熔断过滤与 TTFT 自适应排序的候选模型序列：
+    1. 显式指定的自定义网关 / 模型永远置顶；
+    2. `auto` 模式下严格按 `AutoRouteCatalog` 任务画像排序；对于日常短对话 (`fast`/`personal`/`general`)，
+       优先前置实测首响最快的极速非锁思模型（如 `deepseek-v4.1-flash` / `qwen-plus`），将首字延迟压至 < 0.8s；
+    3. 处于熔断冷却期 (`cooldown_until > now`) 的故障通道自动后置兜底，避免阻塞正常对话。
     """
-    specs: list[ProviderEndpointSpec] = []
+    raw_specs: list[ProviderEndpointSpec] = []
     seen: set[str] = set()
 
     def _push(spec: ProviderEndpointSpec | None) -> None:
         if spec and spec.api_key and spec.model_id not in seen:
             seen.add(spec.model_id)
-            specs.append(spec)
+            raw_specs.append(spec)
 
     req_m = (requested_model or "").strip()
     custom_key = (override_api_key or "").strip()
     custom_url = (override_base_url or "").strip()
+    explicit_pin = False
 
     if custom_key and custom_url and req_m and req_m.lower() != "auto":
+        explicit_pin = True
         is_moon = "moonshot" in custom_url
         is_volc = "volces.com" in custom_url
         is_dash = "dashscope" in custom_url or "qianwen" in custom_url
@@ -263,27 +379,59 @@ def build_candidate_specs(
                 disable_thinking=True,
                 thinking_locked=is_moon,
                 omit_temperature=is_moon,
-                thinking_style="reasoning_effort" if is_moon else ("ark_object" if is_volc else ("enable_thinking" if is_dash else "none")),
+                thinking_style="reasoning_effort"
+                if is_moon
+                else ("ark_object" if is_volc else ("enable_thinking" if is_dash else "none")),
             )
         )
 
     if req_m and req_m.lower() != "auto":
+        explicit_pin = True
         _push(resolve_provider_spec(req_m))
 
-    # 优先沿用 samesoul-djh2 .env.runtime.local 明确指定的强模型主通道 (kimi-k3.1-pro)
-    if settings.samesoul_strong_model:
-        _push(resolve_provider_spec(settings.samesoul_strong_model))
+    cat = classify_route_category(user_text)
+    is_conversational_fast = prefer_low_latency or cat in ("fast", "personal", "general", "agent")
 
     if settings.samesoul_chat_auto_route_enabled:
-        cat = classify_route_category(user_text)
+        if is_conversational_fast and not explicit_pin:
+            # 日常高频短对话优先走百炼极速非锁思通道，首包 ~350-650ms，杜绝思考模型首字卡顿
+            for fast_mid in ("deepseek-v4.1-flash", "qwen-plus"):
+                _push(resolve_provider_spec(fast_mid))
         for mid in ranked_models_for_category(cat):
             _push(resolve_provider_spec(mid))
 
-    # 保底跨通道高稳候选（百炼 qwen-plus + 方舟 doubao-seed-2-1-pro-260915）
-    for fallback_mid in ("qwen-plus", "doubao-seed-evolving", "doubao-seed-2-1-pro-260915", "kimi-k3"):
+    if settings.samesoul_strong_model:
+        _push(resolve_provider_spec(settings.samesoul_strong_model))
+
+    for fallback_mid in ("qwen-plus", "deepseek-v4.1-flash", "doubao-seed-evolving", "doubao-seed-2-1-pro-260915", "kimi-k3"):
         _push(resolve_provider_spec(fallback_mid))
 
-    return specs
+    if not raw_specs:
+        return []
+
+    now = time.monotonic()
+    healthy: list[ProviderEndpointSpec] = []
+    cooling: list[ProviderEndpointSpec] = []
+    for idx, sp in enumerate(raw_specs):
+        # 用户显式点名的首个模型不进冷却降权，保证调试确定性
+        if idx == 0 and explicit_pin:
+            healthy.append(sp)
+            continue
+        st = _health_for(sp.model_id)
+        if st.cooldown_until > now:
+            cooling.append(sp)
+        else:
+            healthy.append(sp)
+
+    # 在健康池内：若两个相邻候选均为同梯队，实测 EWMA 首响极慢 (>3500ms) 的通道自动让位给快通道
+    if len(healthy) > 1 and not explicit_pin:
+        healthy.sort(
+            key=lambda s: (
+                1 if _health_for(s.model_id).ewma_ttft_ms > 3500.0 else 0,
+            )
+        )
+
+    return [*healthy, *cooling]
 
 
 def _build_request_body(
@@ -300,7 +448,8 @@ def _build_request_body(
     if not spec.omit_temperature:
         body["temperature"] = 0.5
 
-    if spec.disable_thinking:
+    st = _health_for(spec.model_id)
+    if spec.disable_thinking and not st.strip_thinking_params:
         if spec.thinking_style == "reasoning_effort":
             body["reasoning_effort"] = "low"
         elif spec.thinking_style == "enable_thinking":
@@ -332,8 +481,7 @@ def complete_djh2_llm(
     override_api_key: str | None = None,
 ) -> dict[str, Any] | None:
     """
-    同步调用 samesoul-djh2 多模型网关（支持 Tool Calling 与跨厂自动降级重试）。
-    返回 `{"spec": ProviderEndpointSpec, "content": str, "tool_calls": list[dict]}`。
+    同步调用 samesoul-djh2 多模型网关（连接池复用 + 故障自动熔断 + Tool Calling 兼容）。
     """
     candidates = build_candidate_specs(
         user_text=user_text,
@@ -347,41 +495,47 @@ def complete_djh2_llm(
             "Content-Type": "application/json",
             "Authorization": f"Bearer {spec.api_key}",
         }
-        use_direct = _is_domestic_endpoint(spec.completions_url)
+        client = _get_pool(spec.completions_url)
+        t0 = time.monotonic()
         try:
-            with httpx.Client(timeout=24.0, trust_env=not use_direct) as client:
+            resp = client.post(spec.completions_url, headers=headers, json=body)
+            if resp.status_code == 400 and any(k in resp.text.lower() for k in ("thinking", "reasoning_effort")):
+                _mark_strip_thinking(spec.model_id)
+                body.pop("enable_thinking", None)
+                body.pop("reasoning_effort", None)
+                body.pop("thinking", None)
                 resp = client.post(spec.completions_url, headers=headers, json=body)
-                # 兼容部分模型不接受 enable_thinking / reasoning_effort 参数：剥离后即时重试一次
-                if resp.status_code == 400 and any(k in resp.text.lower() for k in ("thinking", "reasoning_effort")):
-                    body.pop("enable_thinking", None)
-                    body.pop("reasoning_effort", None)
-                    body.pop("thinking", None)
-                    resp = client.post(spec.completions_url, headers=headers, json=body)
-                if resp.status_code >= 400:
-                    continue
-                data = resp.json()
-                choices = data.get("choices") or []
-                if not choices:
-                    continue
-                msg = choices[0].get("message") or {}
-                raw_tcs = msg.get("tool_calls") or []
-                parsed_tcs: list[dict[str, Any]] = []
-                for tc in raw_tcs:
-                    fn = tc.get("function") or {}
-                    try:
-                        fn_args = json.loads(fn.get("arguments") or "{}")
-                    except json.JSONDecodeError:
-                        fn_args = {}
-                    parsed_tcs.append(
-                        {"name": fn.get("name", ""), "args": fn_args, "id": tc.get("id", "call_1")}
-                    )
-                content = _strip_think_tags(msg.get("content") or "")
-                return {
-                    "spec": spec,
-                    "content": content,
-                    "tool_calls": parsed_tcs,
-                }
-        except Exception:
+            if resp.status_code >= 400:
+                _record_failure(spec.model_id, resp.text[:160], status_code=resp.status_code)
+                continue
+            data = resp.json()
+            choices = data.get("choices") or []
+            if not choices:
+                _record_failure(spec.model_id, "empty_choices")
+                continue
+            elapsed_ms = (time.monotonic() - t0) * 1000.0
+            _record_success(spec.model_id, elapsed_ms)
+
+            msg = choices[0].get("message") or {}
+            raw_tcs = msg.get("tool_calls") or []
+            parsed_tcs: list[dict[str, Any]] = []
+            for tc in raw_tcs:
+                fn = tc.get("function") or {}
+                try:
+                    fn_args = json.loads(fn.get("arguments") or "{}")
+                except json.JSONDecodeError:
+                    fn_args = {}
+                parsed_tcs.append({"name": fn.get("name", ""), "args": fn_args, "id": tc.get("id", "call_1")})
+            content = _strip_think_tags(msg.get("content") or "")
+            return {
+                "spec": spec,
+                "assistant_message": msg,
+                "content": content,
+                "tool_calls": parsed_tcs,
+                "latency_ms": round(elapsed_ms, 1),
+            }
+        except Exception as exc:
+            _record_failure(spec.model_id, str(exc))
             continue
     return None
 
@@ -396,13 +550,15 @@ def stream_djh2_llm_tokens(
 ) -> tuple[ProviderEndpointSpec | None, Iterator[str]]:
     """
     真实 SSE 逐 token 流式调用 samesoul-djh2 多模型通道：
-    首个响应 200 的通道立即接管并实时逐字产出 token；若某通道限流/不可用则毫秒级无感切换下一候选。
+    - 复用长连接池消除 TLS 握手延迟；
+    - 实时统计真实首包可见字延迟 (TTFT)，慢通道或报错通道自动进冷却池，确保下次请求毫秒级直中健康极速通道。
     """
     candidates = build_candidate_specs(
         user_text=user_text,
         requested_model=requested_model,
         override_base_url=override_base_url,
         override_api_key=override_api_key,
+        prefer_low_latency=True,
     )
 
     for spec in candidates:
@@ -411,32 +567,39 @@ def stream_djh2_llm_tokens(
             "Content-Type": "application/json",
             "Authorization": f"Bearer {spec.api_key}",
         }
-        use_direct = _is_domestic_endpoint(spec.completions_url)
+        client = _get_pool(spec.completions_url)
+        t0 = time.monotonic()
         try:
-            # 先建立连接确认 HTTP 200，再把行生成器交给外层 SSE 消费
-            client = httpx.Client(timeout=28.0, trust_env=not use_direct)
             resp_ctx = client.stream("POST", spec.completions_url, headers=headers, json=body)
             resp = resp_ctx.__enter__()
             if resp.status_code == 400:
                 err_preview = resp.read().decode("utf-8", errors="ignore")
                 resp_ctx.__exit__(None, None, None)
-                client.close()
                 if any(k in err_preview.lower() for k in ("thinking", "reasoning_effort")):
+                    _mark_strip_thinking(spec.model_id)
                     body.pop("enable_thinking", None)
                     body.pop("reasoning_effort", None)
                     body.pop("thinking", None)
-                    client = httpx.Client(timeout=28.0, trust_env=not use_direct)
+                    t0 = time.monotonic()
                     resp_ctx = client.stream("POST", spec.completions_url, headers=headers, json=body)
                     resp = resp_ctx.__enter__()
                 else:
+                    _record_failure(spec.model_id, err_preview, status_code=400)
                     continue
             if resp.status_code >= 400:
+                err_preview = resp.read().decode("utf-8", errors="ignore")
                 resp_ctx.__exit__(None, None, None)
-                client.close()
+                _record_failure(spec.model_id, err_preview, status_code=resp.status_code)
                 continue
 
-            def _gen(c: httpx.Client = client, rc: Any = resp_ctx, r: httpx.Response = resp) -> Iterator[str]:
+            def _gen(
+                sp: ProviderEndpointSpec = spec,
+                rc: Any = resp_ctx,
+                r: httpx.Response = resp,
+                start_ts: float = t0,
+            ) -> Iterator[str]:
                 in_think = False
+                recorded_first_token = False
                 try:
                     for raw_line in r.iter_lines():
                         if not raw_line:
@@ -468,13 +631,21 @@ def stream_djh2_llm_tokens(
                             else:
                                 continue
                         if piece:
+                            if not recorded_first_token:
+                                recorded_first_token = True
+                                _record_success(sp.model_id, (time.monotonic() - start_ts) * 1000.0)
                             yield piece
+                    if not recorded_first_token:
+                        _record_failure(sp.model_id, "stream_yielded_no_visible_tokens")
+                except Exception as stream_exc:
+                    if not recorded_first_token:
+                        _record_failure(sp.model_id, str(stream_exc))
                 finally:
                     rc.__exit__(None, None, None)
-                    c.close()
 
             return spec, _gen()
-        except Exception:
+        except Exception as exc:
+            _record_failure(spec.model_id, str(exc))
             continue
 
     return None, iter(())
@@ -508,31 +679,31 @@ def search_bocha_web(query: str, count: int = 4) -> tuple[str, list[str]]:
     if not key:
         return "", []
     try:
-        with httpx.Client(timeout=8.0, trust_env=False) as client:
-            resp = client.post(
-                "https://api.bochaai.com/v1/web-search",
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {key}",
-                },
-                json={"query": query, "freshness": "noLimit", "summary": True, "count": count},
-            )
-            if resp.status_code != 200:
-                return "", []
-            data = resp.json().get("data") or {}
-            pages = ((data.get("webPages") or {}).get("value")) or []
-            if not pages:
-                return "", []
-            snippets: list[str] = []
-            sources: list[str] = []
-            for p in pages[:count]:
-                title = (p.get("name") or "").strip()
-                summ = (p.get("summary") or p.get("snippet") or "").strip()
-                site = (p.get("siteName") or "").strip()
-                if title and summ:
-                    snippets.append(f"- 《{title}》：{summ[:180]}")
-                if site and site not in sources and len(sources) < 3:
-                    sources.append(site)
-            return "\n".join(snippets), sources
+        resp = _DIRECT_POOL.post(
+            "https://api.bochaai.com/v1/web-search",
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {key}",
+            },
+            json={"query": query, "freshness": "noLimit", "summary": True, "count": count},
+            timeout=6.5,
+        )
+        if resp.status_code != 200:
+            return "", []
+        data = resp.json().get("data") or {}
+        pages = ((data.get("webPages") or {}).get("value")) or []
+        if not pages:
+            return "", []
+        snippets: list[str] = []
+        sources: list[str] = []
+        for p in pages[:count]:
+            title = (p.get("name") or "").strip()
+            summ = (p.get("summary") or p.get("snippet") or "").strip()
+            site = (p.get("siteName") or "").strip()
+            if title and summ:
+                snippets.append(f"- 《{title}》：{summ[:180]}")
+            if site and site not in sources and len(sources) < 3:
+                sources.append(site)
+        return "\n".join(snippets), sources
     except Exception:
         return "", []

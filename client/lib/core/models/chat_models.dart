@@ -63,6 +63,19 @@ class GeneratedMediaItem {
     this.memoryBytes,
   });
 
+  factory GeneratedMediaItem.fromJson(Map<String, dynamic> m) => GeneratedMediaItem(
+    id: (m['id'] ?? '').toString(), isVideo: m['is_video'] == true,
+    title: (m['title'] ?? '').toString(), prompt: (m['prompt'] ?? '').toString(),
+    artPreset: (m['art_preset'] ?? 'cute_trio').toString(),
+    createdTime: (m['created_time'] ?? '刚刚 · 后端生成').toString(),
+    durationSeconds: (m['duration_seconds'] as num?)?.toInt() ?? 6,
+    networkUrl: m['network_url']?.toString(), lastFrameUrl: m['last_frame_url']?.toString(),
+    taskId: m['task_id']?.toString(), arkTaskId: m['ark_task_id']?.toString(),
+    status: (m['status'] ?? 'succeeded').toString(), isDraft: m['is_draft'] == true,
+    hasAudio: m['has_audio'] != false, ratio: m['ratio']?.toString(),
+    resolution: m['resolution']?.toString(), errorMessage: m['error_message']?.toString(),
+  );
+
   final String id;
   final bool isVideo;
   final String title;
@@ -74,7 +87,7 @@ class GeneratedMediaItem {
   final String? lastFrameUrl;
   final String? taskId;
   final String? arkTaskId;
-  final String status; // queued | running | succeeded | failed | expired
+  final String status; // queued | running | succeeded | failed | expired | cancelled
   final bool isDraft;
   final bool hasAudio;
   final String? ratio;
@@ -83,7 +96,11 @@ class GeneratedMediaItem {
   final Uint8List? memoryBytes;
 
   bool get isPendingTask => status == 'queued' || status == 'running';
-  bool get hasPlayableVideoUrl => isVideo && networkUrl != null && networkUrl!.trim().isNotEmpty;
+  bool get hasPlayableVideoUrl {
+    final uri = Uri.tryParse(networkUrl?.trim() ?? '');
+    return isVideo && status == 'succeeded' && uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') && uri.host.isNotEmpty;
+  }
 
   GeneratedMediaItem copyWith({
     String? createdTime,
@@ -213,6 +230,8 @@ class MuseFeedPost {
     required this.title,
     this.leadText = '',
     this.linkText,
+    this.sourceUrl,
+    this.isExample = false,
     required this.tailText,
     required this.timeLabel,
     required this.sourceInfo,
@@ -234,6 +253,8 @@ class MuseFeedPost {
   final String title;
   final String leadText;
   final String? linkText;
+  final String? sourceUrl;
+  final bool isExample;
   final String tailText;
   final String timeLabel;
   final String sourceInfo;

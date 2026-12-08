@@ -15,6 +15,12 @@ dependencies = [
     "langgraph-checkpoint-postgres>=2.0.0",
     "psycopg[binary]>=3.2.0",
     "langchain-core>=0.3.20",
+    "mcp>=1.30,<2",
+    "anyio>=4.5,<5",
+    "PyYAML>=6,<7",
+    "jsonschema>=4.20,<5",
+    "cryptography>=46,<52",
+    "Pillow>=11,<13",
 ]
 
 [tool.pytest.ini_options]

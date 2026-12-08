@@ -43,7 +43,7 @@ def test_langgraph_5_input_4_output_and_multi_turn_flows():
         assert d4["generated_media"]["art_preset"] == "cute_trio"
 
         # 3. 对外打电话进入 Sentinel 人工门禁并放行
-        r5 = client.post("/v1/chat/turn", json={"session_id": "test_s3", "user_text": "帮我打个电话订周六晚餐厅"})
+        r5 = client.post("/v1/chat/turn", json={"session_id": "test_s3", "user_text": "给王经理发报价"})
         assert r5.status_code == 200
         d5 = r5.json()
         assert "new_approval" in d5["state_deltas"]
@@ -53,10 +53,11 @@ def test_langgraph_5_input_4_output_and_multi_turn_flows():
         assert res_ap.status_code == 200
         assert res_ap.json()["resolved"] is True
 
-        # 4. 多地区行程地图与团购卡
+        # 4. 离线环境不得把固定示例冒充真实地图
         r6 = client.post("/v1/chat/turn", json={"session_id": "test_s4", "user_text": "规划上海周边一日游路线"})
         assert r6.status_code == 200
-        assert r6.json()["rich_widget_type"] == "doubao_route_map:shanghai"
+        assert r6.json()["rich_widget_type"] is None
+        assert '尚未生成真实路线' in r6.json()['reply_text']
         assert r6.json()["trace"]["checkpoint_id"] is not None
 
 
@@ -101,16 +102,20 @@ def test_sse_token_streaming_and_checkpoint_persistence():
         assert ckpt_data["checkpoints"][0]["checkpoint_id"] == done_payload["trace"]["checkpoint_id"]
 
 
-def test_flight_hotel_plan_and_urge_followup_execution():
+def test_flight_hotel_plan_and_urge_followup_execution(monkeypatch):
+    from app.services.cloud_pc import cloud_pc
+    monkeypatch.setattr(cloud_pc, 'submit', lambda **_: {'task_id': 'pc_flight_test', 'status': 'queued'})
     with TestClient(app) as client:
-        # 1. 发送「帮我规划下一次出差/旅行的机票与酒店比价方案」应直接执行并产出比价卡，绝不机械复读
+        # 1. 真实任务提交后返回任务卡，不将公开搜索冒充实时库存，也不擅自创建盯盘
         r1 = client.post(
             "/v1/chat/turn",
             json={"session_id": "test_trip_urge", "user_text": "帮我规划下一次出差/旅行的机票与酒店比价方案"},
         )
         assert r1.status_code == 200
         d1 = r1.json()
-        assert d1["rich_widget_type"] == "cloud_pc_flight_hotel"
+        assert d1["rich_widget_type"] == "cloud_pc_task:pc_flight_test"
+        assert "已提交" in d1["reply_text"]
+        assert not any(t["tool_name"] == "create_scheduled_task" for t in d1["trace"]["tool_calls"])
         assert "收到「帮我规划" not in d1["reply_text"]
         assert "已同步写入今日跟进清单" not in d1["reply_text"]
 
@@ -121,8 +126,8 @@ def test_flight_hotel_plan_and_urge_followup_execution():
         )
         assert r2.status_code == 200
         d2 = r2.json()
-        assert d2["rich_widget_type"] == "cloud_pc_flight_hotel"
-        assert "马上办" in d2["reply_text"]
+        assert d2["rich_widget_type"] == "cloud_pc_task:pc_flight_test"
+        assert "已提交" in d2["reply_text"]
         assert "收到「你怎么不去执行」" not in d2["reply_text"]
         assert "new_promise" not in d2["state_deltas"]
 

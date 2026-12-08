@@ -98,6 +98,7 @@ class ChatTurnRequest(BaseModel):
     session_id: str = "main"
     user_text: str
     is_side_chat: bool = False
+    disabled_skill_ids: list[str] = Field(default_factory=list, max_length=100)
     quoted_title: str | None = None
     quoted_emoji: str | None = None
     quoted_context: str | None = None
@@ -135,6 +136,12 @@ class MemoryNoteCreateRequest(BaseModel):
     content: str
     scope_lock: str = "🔒 仅个人主对话可读"
     tense: str = "现在"
+
+
+class MemoryNoteUpdateRequest(BaseModel):
+    title: str | None = None
+    content: str | None = None
+    tense: str | None = None
 
 
 class ForYouFeedbackRequest(BaseModel):

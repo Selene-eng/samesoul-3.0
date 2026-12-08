@@ -6,6 +6,9 @@ import '../../core/state/app_state.dart';
 import '../../core/theme/samesoul_theme.dart';
 import '../../core/utils/phone_reminder_bridge.dart';
 import '../../shared/widgets/samesoul_widgets.dart';
+import '../../core/models/travel_plan.dart';
+import 'travel_plan_card.dart';
+import 'cloud_pc_widgets.dart';
 
 /// 根据 ChatMessage.richWidgetType 分发豆包同款富交互输出卡片
 class DoubaoRichMessageAttachment extends StatelessWidget {
@@ -14,9 +17,16 @@ class DoubaoRichMessageAttachment extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (type.startsWith('cloud_pc_task:')) {
+      return CloudPcTaskCard(taskId: type.substring('cloud_pc_task:'.length), baseUrl: SamesoulScope.of(context).backendBaseUrl);
+    }
+    if (type.startsWith('travel_plan:')) {
+      final plan = TravelPlan.fromDescriptor(type);
+      return plan == null ? const Text('行程数据暂时无法读取，请重新规划。') : TravelPlanCard(plan: plan);
+    }
     if (type == 'doubao_route_map' || type.startsWith('doubao_route_map:')) {
       final regionKey = type.contains(':') ? type.split(':').last : 'zhengzhou';
-      return DoubaoRouteMapCard(initialRegionKey: regionKey);
+      return LegacyTravelPlanCard(region: regionKey);
     }
     if (type.startsWith('phone_alarm_card:')) {
       final parsed = PhoneReminderItem.tryParseDescriptor(type);
@@ -25,10 +35,10 @@ class DoubaoRichMessageAttachment extends StatelessWidget {
       }
     }
     return switch (type) {
-      'cloud_pc_table' => const CloudPcHeadphoneTableCard(),
-      'cloud_pc_gold_doc' => const CloudPcGoldResearchCard(),
-      'cloud_pc_snake_game' => const CloudPcSnakeGameCard(),
-      'cloud_pc_flight_hotel' => const CloudPcFlightHotelCard(),
+      'cloud_pc_table' => const Text('这是早期演示卡片，没有真实执行记录。请重新提交云电脑任务。'),
+      'cloud_pc_gold_doc' => const Text('这是早期演示卡片，没有真实执行记录。请重新提交云电脑任务。'),
+      'cloud_pc_snake_game' => const Text('这是早期演示卡片，没有真实执行记录。请重新提交云电脑任务。'),
+      'cloud_pc_flight_hotel' => const Text('这是早期演示卡片，没有真实执行记录。请重新提交云电脑任务。'),
       _ => const SizedBox.shrink(),
     };
   }
@@ -1639,181 +1649,8 @@ class _DpadBtn extends StatelessWidget {
 /// 1:1 像素级复刻豆包截图 2：《云电脑》详情页（设备名称 + Linux/2vCPU/4GB/1024GB + 「你可以这样问」3 张 @云电脑 卡片）
 class CloudComputerDetailScreen extends StatelessWidget {
   const CloudComputerDetailScreen({super.key});
-
-  static const List<String> _prompts = [
-    '想买个一千块左右的降噪耳机，帮我挑几款，做个表格对比',
-    '帮我调研下黄金市场近一年的趋势，整理成文档',
-    '帮我做个贪吃蛇小游戏，打开网页就能玩',
-  ];
-
-  void _runCloudPcPrompt(BuildContext context, SamesoulAppState state, String prompt) {
-    Navigator.of(context).popUntil((route) => route.isFirst);
-    state.setTab(0);
-    state.sendChatMessage('@云电脑 $prompt');
-    showSamesoulToast(context, '💻 已调度 Linux 云电脑执行并输出结果');
-  }
-
   @override
-  Widget build(BuildContext context) {
-    final state = SamesoulScope.of(context);
-
-    return Scaffold(
-      backgroundColor: const Color(0xFFF6F7FA),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFFF6F7FA),
-        surfaceTintColor: Colors.transparent,
-        leading: IconButton(
-          icon: const Icon(Icons.chevron_left_rounded, size: 28, color: Color(0xFF111111)),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 36),
-            children: [
-              // 顶部蓝色圆弧装饰条 + 居中大标题「云电脑」
-              Center(
-                child: Container(
-                  width: 44,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1D6FE8),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Center(
-                child: Text(
-                  '云电脑',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Color(0xFF111111)),
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // Card 1: 设备名称 — 云电脑
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('设备名称', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Color(0xFF111111))),
-                    Text('云电脑', style: TextStyle(fontSize: 16, color: Color(0xFF8C919B))),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Card 2: 系统 Linux / 处理器 2 vCPU / 内存 4 GB / 存储 1024 GB
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: const Column(
-                  children: [
-                    _SpecRow(label: '系统', value: 'Linux'),
-                    Divider(height: 1, color: Color(0xFFF2F3F6)),
-                    _SpecRow(label: '处理器', value: '2 vCPU'),
-                    Divider(height: 1, color: Color(0xFFF2F3F6)),
-                    _SpecRow(label: '内存', value: '4 GB'),
-                    Divider(height: 1, color: Color(0xFFF2F3F6)),
-                    _SpecRow(label: '存储', value: '1024 GB'),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // Section: 你可以这样问（1:1 复刻冰蓝圆角底框 + 3 张白底 @云电脑 卡片 + 右侧圆形 → 按钮）
-              const Padding(
-                padding: EdgeInsets.only(left: 4, bottom: 10),
-                child: Text('你可以这样问', style: TextStyle(fontSize: 14, color: Color(0xFF8C919B), fontWeight: FontWeight.w500)),
-              ),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEAF1FB),
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: Column(
-                  children: [
-                    for (int i = 0; i < _prompts.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 12),
-                      GestureDetector(
-                        onTap: () => _runCloudPcPrompt(context, state, _prompts[i]),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: RichText(
-                                  text: TextSpan(
-                                    style: const TextStyle(fontSize: 15.5, height: 1.48, color: Color(0xFF111111), fontWeight: FontWeight.w500),
-                                    children: [
-                                      const TextSpan(
-                                        text: '@云电脑 ',
-                                        style: TextStyle(color: Color(0xFF1D6FE8), fontWeight: FontWeight.w700),
-                                      ),
-                                      TextSpan(text: _prompts[i]),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Container(
-                                width: 32,
-                                height: 32,
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFFF3F4F6),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(Icons.arrow_forward_rounded, size: 17, color: Color(0xFF111111)),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SpecRow extends StatelessWidget {
-  const _SpecRow({required this.label, required this.value});
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 17),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Color(0xFF111111))),
-          Text(value, style: const TextStyle(fontSize: 16, color: Color(0xFF8C919B))),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const CloudPcEnvironmentScreen();
 }
 
 /// 差旅/旅行机票与安静高分酒店实时比价卡片（支持多航线切换、一键锁价送门禁）

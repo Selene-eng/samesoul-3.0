@@ -14,6 +14,15 @@ from app.models.entities import (
     VideoGenerationTaskRecord,
 )
 from app.schemas.api_schemas import GeneratedMediaSchema, ToolCallLogSchema
+from app.services.cloud_pc import cloud_pc, task_descriptor
+from app.agent.video_intent import video_theme, is_video_ack
+from app.services.seedance_validator import SeedanceValidationError
+from app.services.travel_planner import TRAVEL_SCHEMA, build_travel_plan, travel_descriptor
+from app.services.memory_rag import (
+    forget_matching_memories,
+    sanitize_wiki_about,
+    upsert_deduplicated_memory_note,
+)
 from app.services.phone_reminder_service import parse_chinese_alarm_or_reminder
 from app.services.seedance_service import (
     generate_seedream_image,
@@ -97,27 +106,24 @@ def build_openai_tool_schemas(is_side_chat: bool) -> list[dict[str, Any]]:
                 "type": "function",
                 "function": {
                     "name": "plan_multi_route_map",
-                    "description": "生成多方案交互式出行路线地图与当地好评榜景点团购卡片",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {"destination": {"type": "string"}},
-                        "required": ["destination"],
-                    },
+                    "description": "生成真实多方案行程地图卡片：传入出发城市、起点与1～3套景点方案，自动查询高德地点、各段路线、距离与时间并渲染可切换地图。缺少城市先询问；景点用明确城市+地名。不能编造票价、评分、团购或预订结果。",
+                    "parameters": TRAVEL_SCHEMA,
                 },
             },
             {
                 "type": "function",
                 "function": {
                     "name": "run_cloud_pc_task",
-                    "description": "调度 24h Linux 云电脑执行比价表格、调研文档或网页小游戏",
+                    "description": "提交真实 Linux 隔离任务，异步生成可下载的调研报告、CSV、预置贪吃蛇网页，或执行无网络的 Python 标准库代码；提交不代表完成，禁止声称已查到实时库存或已启动盯盘",
                     "parameters": {
                         "type": "object",
                         "properties": {
                             "task_kind": {
                                 "type": "string",
-                                "enum": ["comparison_table", "gold_research_doc", "snake_web_game", "flight_hotel_plan"],
+                                "enum": ["comparison_table", "gold_research_doc", "snake_web_game", "flight_hotel_plan", "python_script"],
                             },
                             "topic": {"type": "string"},
+                            "python_code": {"type": "string", "description": "仅 python_script 使用；Python 标准库代码，可在当前目录生成英文文件名的 md/csv/json/html/txt 文件；无网络、无宿主目录、最多 25 秒"},
                         },
                         "required": ["task_kind", "topic"],
                     },
@@ -200,6 +206,7 @@ def execute_tool_with_scope_lock(
     tool_name: str,
     args: dict[str, Any],
     is_side_chat: bool,
+    session_id: str = "main",
 ) -> dict[str, Any]:
     """执行带 🔒 范围锁保护的真实数据库 Tool Call，并返回工具观测日志与前端同步增量。"""
     args_json = json.dumps(args, ensure_ascii=False)
@@ -216,17 +223,24 @@ def execute_tool_with_scope_lock(
                 ),
                 "task_result_summary": "旁聊模式未写入长期记忆",
             }
+        from app.services.personal_features import memory_enabled
         action = str(args.get("action", "append_preference"))
+        if action != "forget" and not memory_enabled(db):
+            return {
+                "log": ToolCallLogSchema(tool_name=tool_name, arguments_json=args_json,
+                    result_summary="记忆已关闭，本次未写入长期记忆", scope_lock="🔒 用户记忆开关"),
+                "task_result_summary": "记忆已关闭，本次未写入长期记忆",
+            }
         val = str(args.get("value", "")).strip()
         if action == "set_title" and val:
             profile.preferred_title = val
-            profile.wiki_about = f"{profile.wiki_about}（偏好称呼：{val}）"
+            profile.wiki_about = sanitize_wiki_about(profile.wiki_about)
             db.commit()
             return {
                 "log": ToolCallLogSchema(
                     tool_name=tool_name,
                     arguments_json=args_json,
-                    result_summary=f"已将专属称呼更新为「{val}」并持久化至数据库",
+                    result_summary=f"已将专属称呼更新为「{val}」并幂等清洗个人档案",
                     scope_lock="🔒 个人档案 · 即时生效",
                 ),
                 "action_label": "查看我的档案",
@@ -236,18 +250,19 @@ def execute_tool_with_scope_lock(
                 "state_delta": {"preferred_title": val},
             }
         elif action == "forget":
+            archived_n = forget_matching_memories(db, profile, val)
             return {
                 "log": ToolCallLogSchema(
                     tool_name=tool_name,
                     arguments_json=args_json,
-                    result_summary=f"已将「{val}」标记为过去归档，RAG 将不再召回",
+                    result_summary=f"已将「{val}」关联的 {archived_n} 条记忆归档为过去时态并清洗档案，RAG 将永久过滤",
                     scope_lock="🔒 个人档案 · 时态遗忘",
                 ),
                 "task_result_summary": f"已执行遗忘归档：「{val}」",
             }
         else:
-            note = MemoryNoteRecord(
-                id=f"mn_{ts}",
+            note, created_new = upsert_deduplicated_memory_note(
+                db,
                 folder_id="mf_about",
                 folder_name="关于我与偏好",
                 scope_lock="🔒 仅个人主对话可读",
@@ -256,19 +271,19 @@ def execute_tool_with_scope_lock(
                 content=val,
                 origin_hint="来自对话 Agent 工具写入",
             )
-            db.add(note)
-            profile.wiki_about = f"{profile.wiki_about}；{val}"
+            profile.wiki_about = sanitize_wiki_about(profile.wiki_about, new_clause=val)
             db.commit()
+            verb = "新增写入" if created_new else "幂等合并更新"
             return {
                 "log": ToolCallLogSchema(
                     tool_name=tool_name,
                     arguments_json=args_json,
-                    result_summary=f"已持久化写入记忆库：{val}",
+                    result_summary=f"已{verb}记忆库（含语义向量索引）：{note.content}",
                     scope_lock="🔒 个人档案",
                 ),
                 "action_label": "查看记忆文件夹",
                 "action_route": "mem_archive",
-                "task_result_summary": f"新偏好已写入记忆库：「{val}」",
+                "task_result_summary": f"偏好已{verb}：「{note.content}」",
             }
 
     if tool_name == "generate_image":
@@ -307,7 +322,16 @@ def execute_tool_with_scope_lock(
         }
 
     if tool_name == "generate_video":
-        raw_prompt = str(args.get("prompt") or "大女主风红金电影感运镜").strip()
+        def video_error(message: str) -> dict[str, Any]:
+            return {
+                "log": ToolCallLogSchema(tool_name=tool_name, arguments_json=args_json,
+                    result_summary=message, scope_lock="当前会话 · 视频创作"),
+                "task_result_summary": message, "assistant_reply": message,
+            }
+
+        raw_prompt = str(args.get("prompt") or "").strip()
+        if not args.get("draft_task_id") and not args.get("promote_latest_draft") and (not video_theme(raw_prompt) or is_video_ack(raw_prompt)):
+            return video_error("想做什么主题的视频？请描述主体和画面，确认主题后再生成。")
         preset = match_media_preset(raw_prompt, is_video=True)
         short_style = raw_prompt[:10]
         if short_style:
@@ -327,6 +351,7 @@ def execute_tool_with_scope_lock(
             latest_draft = db.scalar(
                 select(VideoGenerationTaskRecord)
                 .where(
+                    VideoGenerationTaskRecord.session_id == session_id,
                     VideoGenerationTaskRecord.is_draft.is_(True),
                     VideoGenerationTaskRecord.status == "succeeded",
                     VideoGenerationTaskRecord.ark_task_id.is_not(None),
@@ -335,12 +360,15 @@ def execute_tool_with_scope_lock(
             )
             if latest_draft:
                 draft_src_id = latest_draft.ark_task_id
+            else:
+                return video_error("当前会话没有可转成正式片的成功样片，请先生成样片。")
 
         if omni_type in ("edit", "extend") and not ref_vids:
             latest_vid = db.scalar(
                 select(VideoGenerationTaskRecord)
                 .where(
                     VideoGenerationTaskRecord.status == "succeeded",
+                    VideoGenerationTaskRecord.session_id == session_id,
                     VideoGenerationTaskRecord.remote_video_url.is_not(None),
                 )
                 .order_by(VideoGenerationTaskRecord.created_at.desc())
@@ -348,34 +376,36 @@ def execute_tool_with_scope_lock(
             if latest_vid and latest_vid.remote_video_url:
                 ref_vids = [latest_vid.remote_video_url]
             else:
-                # 若尚无历史云端成片，自动降级为全新文生视频，防止缺少 reference_video 报错
-                omni_type = None
+                return video_error("当前会话没有可编辑或续拍的成片。请先生成视频，或提供要修改的视频。")
 
-        task_rec, media_rec = submit_seedance_video_task(
-            db=db,
-            session_id="main",
-            prompt=raw_prompt,
-            art_preset=preset,
-            first_frame_url=ff_url,
-            last_frame_url=lf_url,
-            reference_images=ref_imgs,
-            reference_videos=ref_vids,
-            reference_audios=ref_auds,
-            draft_task_id=draft_src_id,
-            omni_reference_task_type=omni_type,
-            resolution=args.get("resolution"),
-            ratio=args.get("ratio"),
-            duration=args.get("duration"),
-            generate_audio=args.get("generate_audio", True),
-            draft=draft_flag,
-            enable_web_search=bool(args.get("enable_web_search", False)),
-            user_id=profile.id,
-        )
+        try:
+            task_rec, media_rec = submit_seedance_video_task(
+                db=db,
+                session_id=session_id,
+                prompt=raw_prompt,
+                art_preset=preset,
+                first_frame_url=ff_url,
+                last_frame_url=lf_url,
+                reference_images=ref_imgs,
+                reference_videos=ref_vids,
+                reference_audios=ref_auds,
+                draft_task_id=draft_src_id,
+                omni_reference_task_type=omni_type,
+                resolution=args.get("resolution"),
+                ratio=args.get("ratio"),
+                duration=args.get("duration"),
+                generate_audio=args.get("generate_audio", True),
+                draft=draft_flag,
+                enable_web_search=bool(args.get("enable_web_search", False)),
+                user_id=profile.id,
+            )
+        except SeedanceValidationError as exc:
+            return video_error(f"视频参数需要调整：{exc}")
         media_schema = media_record_to_schema(media_rec)
         summary_note = (
-            f"已提交火山方舟 Seedance ({task_rec.model}, {task_rec.task_mode}) 异步任务 {task_rec.ark_task_id}"
-            if task_rec.ark_task_id
-            else f"视频任务已创建（状态：{task_rec.status} · {task_rec.error_message or '本地预览模式'}）"
+            "视频任务已提交，正在排队。完成后会在下方显示真实视频，可播放并下载。"
+            if task_rec.ark_task_id and task_rec.status in ("queued", "running")
+            else f"视频生成失败：{task_rec.error_message or '未取得有效的视频任务，请重试。'}"
         )
         return {
             "log": ToolCallLogSchema(
@@ -387,6 +417,7 @@ def execute_tool_with_scope_lock(
             "action_label": "去「资料库 · 影音内容」查看",
             "action_route": "mem_media",
             "task_result_summary": summary_note,
+            "assistant_reply": summary_note,
             "generated_media": media_schema,
             "state_delta": {"new_media": media_schema.model_dump(), "video_task_id": task_rec.id},
         }
@@ -522,89 +553,35 @@ def execute_tool_with_scope_lock(
         }
 
     if tool_name == "plan_multi_route_map":
-        dest = str(args.get("destination", ""))
-        if any(k in dest for k in ("上海", "朱家角", "崇明")):
-            region = "shanghai"
-        elif any(k in dest for k in ("杭州", "莫干山", "西溪", "西湖")):
-            region = "hangzhou"
-        elif any(k in dest for k in ("北京", "怀柔", "慕田峪", "古北")):
-            region = "beijing"
-        elif any(k in dest for k in ("成都", "都江堰", "青城山")):
-            region = "chengdu"
-        else:
-            region = "zhengzhou"
+        result = build_travel_plan(args)
         return {
             "log": ToolCallLogSchema(
                 tool_name=tool_name,
                 arguments_json=args_json,
-                result_summary=f"已生成多方案行程地图与好评榜景区团购卡 ({region})",
-                scope_lock="🔒 出行与本地生活引擎",
+                result_summary=result["message"],
+                scope_lock="高德地图 · 只读行程规划",
             ),
-            "rich_widget_type": f"doubao_route_map:{region}",
-            "task_result_summary": f"多方案路线地图与景点团购卡片已渲染 ({region})",
+            "rich_widget_type": travel_descriptor(result["plan"]) if not result["isError"] else None,
+            "task_result_summary": result["message"],
+            "travel_result": result,
         }
 
     if tool_name == "run_cloud_pc_task":
-        kind = str(args.get("task_kind", "gold_research_doc"))
-        topic = str(args.get("topic", "深度调研")).strip()
-        if kind == "flight_hotel_plan":
-            return {
-                "log": ToolCallLogSchema(
-                    tool_name=tool_name,
-                    arguments_json=args_json,
-                    result_summary="Linux 云电脑已拉取航司直营与高分安静酒店实时比价方案",
-                    scope_lock="🔒 云电脑差旅比价沙盒",
-                ),
-                "rich_widget_type": "cloud_pc_flight_hotel",
-                "task_result_summary": "差旅机票与酒店比价方案已生成",
-            }
-        if kind == "snake_web_game":
-            return {
-                "log": ToolCallLogSchema(
-                    tool_name=tool_name,
-                    arguments_json=args_json,
-                    result_summary="Linux 云电脑已完成 snake_web_game.html 编译与预览启动",
-                    scope_lock="🔒 云电脑隔离沙盒",
-                ),
-                "rich_widget_type": "cloud_pc_snake_game",
-                "task_result_summary": "网页小游戏已在云电脑就绪",
-            }
-        if kind == "comparison_table":
-            return {
-                "log": ToolCallLogSchema(
-                    tool_name=tool_name,
-                    arguments_json=args_json,
-                    result_summary="Linux 云电脑已生成真实口碑与历史底价结构化对比表",
-                    scope_lock="🔒 云电脑比价沙盒",
-                ),
-                "rich_widget_type": "cloud_pc_table",
-                "task_result_summary": "商品对比表格已生成",
-            }
-        doc_title = "黄金市场与深度调研报告.md" if "黄金" in topic else f"{topic[:18]}·深度执行报告.md"
-        doc_note = MemoryNoteRecord(
-            id=f"doc_{ts}",
-            folder_id="mf_docs",
-            folder_name="资料库",
-            scope_lock="🔒 云电脑 & 资料库",
-            tense="现在",
-            title=doc_title,
-            content=f"围绕「{topic}」由 Linux 云电脑后台抓取并生成的结构化调研报告，已同步归档至个人资料库。",
-            origin_hint="云电脑沙盒自动归档",
-        )
-        db.add(doc_note)
-        db.commit()
-        return {
-            "log": ToolCallLogSchema(
-                tool_name=tool_name,
-                arguments_json=args_json,
-                result_summary=f"Linux 云电脑已生成《{doc_title}》并归档至资料库",
-                scope_lock="🔒 云电脑 & 资料库",
-            ),
-            "rich_widget_type": "cloud_pc_gold_doc",
-            "action_label": "去资料库查看完整文档",
-            "action_route": "mem_docs",
-            "task_result_summary": "深度调研文档已归档至资料库",
-        }
+        try:
+            task = cloud_pc.submit(task_kind=str(args.get("task_kind", "gold_research_doc")),
+                topic=str(args.get("topic", "")), session_id=session_id,
+                python_code=str(args.get("python_code", "")))
+            message = "Linux 任务已提交，完成后可在任务卡片查看运行结果并下载文件。"
+            return {"log": ToolCallLogSchema(tool_name=tool_name, arguments_json=args_json,
+                        result_summary=message, scope_lock="Linux 隔离工作区 · 无网络"),
+                    "rich_widget_type": task_descriptor(task["task_id"]),
+                    "task_result_summary": message, "assistant_reply": message,
+                    "cloud_pc_task": task}
+        except (ValueError, RuntimeError) as error:
+            message = "云电脑任务未执行：" + str(error)
+            return {"log": ToolCallLogSchema(tool_name=tool_name, arguments_json=args_json,
+                        result_summary=message, scope_lock="Linux 执行环境"),
+                    "task_result_summary": message, "assistant_reply": message, "isError": True}
 
     if tool_name == "query_live_weather":
         city = str(args.get("city", "上海"))
