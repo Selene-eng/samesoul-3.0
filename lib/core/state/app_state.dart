@@ -290,6 +290,21 @@ class SamesoulAppState extends ChangeNotifier {
   bool backendEnabled = true;
   bool backendConnected = false;
   bool sseStreamingEnabled = true;
+  int _privacyBackendRevision = 0;
+
+  bool _privacyStateDisposed = false;
+
+  @override
+  void dispose() {
+    _privacyStateDisposed = true;
+    super.dispose();
+  }
+
+  ({int revision, String baseUrl}) get backendRequestScope =>
+      (revision: _privacyBackendRevision, baseUrl: backendBaseUrl);
+
+  bool acceptsBackendResponse(({int revision, String baseUrl}) scope) =>
+      !_privacyStateDisposed && backendEnabled && scope == backendRequestScope;
 
   // 当前虚拟形象造型：'plush_classic' | 'plush_working' | 'plush_orb' | 'plush_star_cape' | 'black_cat'
   String selectedAvatarPose = 'plush_classic';
@@ -425,6 +440,7 @@ class SamesoulAppState extends ChangeNotifier {
     required bool enabled,
     bool? sseEnabled,
   }) {
+    _privacyBackendRevision++;
     backendBaseUrl = baseUrl.trim().isEmpty ? SamesoulApiConfig.defaultBaseUrl : baseUrl.trim();
     backendEnabled = enabled;
     if (sseEnabled != null) sseStreamingEnabled = sseEnabled;

@@ -1,8 +1,39 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:samesoul_3_0/core/state/app_state.dart';
+import 'package:samesoul_3_0/features/chat/chat_screens.dart';
 import 'package:samesoul_3_0/main.dart';
 
 void main() {
+  testWidgets('临时聊天不读取旧旁聊，且离线时保留草稿', (tester) async {
+    final state = SamesoulAppState();
+    state.updateBackendConfig(baseUrl: state.backendBaseUrl, enabled: false);
+    addTearDown(state.dispose);
+    final priorMessages = state.sideChatMessages.length;
+    await tester.pumpWidget(SamesoulScope(
+      notifier: state,
+      child: const MaterialApp(home: SideChatScreen()),
+    ));
+    expect(find.text('临时聊天'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.enterText(find.byType(TextField), '仅这次使用');
+    await tester.tap(find.byTooltip('发送临时消息'));
+    await tester.pump();
+    expect(find.text('请连接本机私人小同后端。'), findsOneWidget);
+    expect(find.text('仅这次使用'), findsOneWidget);
+    expect(state.sideChatMessages, hasLength(priorMessages));
+  });
+
+  testWidgets('隐私请求不会接受切换网关前的回复', (tester) async {
+    final state = SamesoulAppState();
+    addTearDown(state.dispose);
+    final scope = state.backendRequestScope;
+    state.updateBackendConfig(baseUrl: 'http://127.0.0.1:18080', enabled: true);
+    state.updateBackendConfig(baseUrl: scope.baseUrl, enabled: true);
+    expect(state.acceptsBackendResponse(scope), isFalse);
+    expect(state.acceptsBackendResponse(state.backendRequestScope), isTrue);
+  });
+
   testWidgets('Samesoul 3.0 Today-aligned 5-tab floating dock, task templates, memory folders, and intimacy hub', (tester) async {
     tester.view.physicalSize = const Size(428, 926);
     tester.view.devicePixelRatio = 1.0;
