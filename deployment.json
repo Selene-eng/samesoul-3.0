@@ -1,7 +1,7 @@
 {
-  "source_commit": "46b1657b6682184402e1c613990075a95492edde",
+  "source_commit": "6bcf0f4fe41f69c945b3682bc3edaab6f3ae1336",
   "source_branch": "release/samesoul3-personal-20261208",
-  "built_at": "2026-12-08T05:05:17.189918+00:00",
-  "main_js_sha256": "20e79dd11d41071b5e22f5cd395e09e342b6ee6d47f003019869f2fe56c061b0",
+  "built_at": "2026-12-11T12:43:30Z",
+  "main_js_sha256": "ca9e5d8aacc656cfd14829089ba588dda646e7b83d95c017738940744d526395",
   "backend_deployed": false
 }
