@@ -5,6 +5,7 @@ server/**/__pycache__/
 server/*.db
 server/*.db-shm
 server/*.db-wal
+server/guest_sessions.sqlite3*
 server/.env
 server/.pytest_cache/
 server/media_store/

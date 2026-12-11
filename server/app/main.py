@@ -8,6 +8,7 @@ from app.api.cloud_pc_routes import router as cloud_pc_router
 from app.services.cloud_pc import cloud_pc
 from app.api.routes import router as v1_router
 from app.api.personal_routes import router as personal_router
+from app.api.privacy_routes import LOCAL_ORIGIN_REGEX, private_request, router as privacy_router
 from app.api.feishu_routes import router as feishu_router
 from app.api.skill_routes import router as skill_router
 from app.services.feishu_connector import OAuthCallbackLogFilter, credentials
@@ -41,11 +42,12 @@ app = FastAPI(
 
 @app.middleware("http")
 async def allow_private_network_access(request: Request, call_next) -> Response:
+    if not private_request(request):
+        return Response('私人小同仅允许从本机直接访问。', status_code=403, headers={'Cache-Control': 'no-store'})
     if credentials()[1] and request.url.path.startswith('/v1'):
         origin = request.headers.get('origin')
         allowed = {'http://127.0.0.1:8766', 'http://127.0.0.1:8000', 'http://localhost:8766', 'http://localhost:8000'}
-        local = request.client and request.client.host in {'127.0.0.1', '::1', 'testclient'}
-        if not local or request.url.hostname not in {'127.0.0.1', 'localhost', 'testserver'} or (origin and origin not in allowed):
+        if request.url.hostname not in {'127.0.0.1', 'localhost', 'testserver'} or (origin and origin not in allowed):
             return Response('飞书个人账号仅允许本机 Samesoul 页面访问', status_code=403)
     if request.method == "OPTIONS" and request.headers.get("access-control-request-private-network") == "true":
         resp = Response(status_code=204)
@@ -56,13 +58,13 @@ async def allow_private_network_access(request: Request, call_next) -> Response:
         return resp
     response = await call_next(request)
     response.headers["Access-Control-Allow-Private-Network"] = "true"
+    response.headers['Cache-Control'] = 'no-store'
     return response
 
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origin_regex=LOCAL_ORIGIN_REGEX,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -72,6 +74,7 @@ app.mount("/media", StaticFiles(directory=str(settings.media_store_dir)), name="
 
 app.include_router(v1_router)
 app.include_router(personal_router)
+app.include_router(privacy_router)
 app.include_router(cloud_pc_router)
 app.include_router(feishu_router)
 app.include_router(skill_router)

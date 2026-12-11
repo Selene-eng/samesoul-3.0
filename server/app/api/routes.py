@@ -235,12 +235,16 @@ def bootstrap_state(session_id: str = "main", db: Session = Depends(get_db)) -> 
 @router.post("/chat/turn", response_model=ChatTurnResponse)
 def chat_turn(req: ChatTurnRequest, db: Session = Depends(get_db)) -> ChatTurnResponse:
     """主对话与无痕旁聊统一入口：执行 LangGraph 五维输入 -> Tool Calling -> 四维输出并持久化 Checkpoint。"""
+    if req.is_side_chat or req.session_id == 'side':
+        raise HTTPException(409, '请升级客户端，使用隔离的临时聊天入口。')
     return run_samesoul_langgraph_turn(db=db, req=req)
 
 
 @router.post("/chat/stream")
 def chat_stream(req: ChatTurnRequest, db: Session = Depends(get_db)) -> StreamingResponse:
     """SSE 逐字流式输出入口：实时推送 lead_bubble / stage / tool / token / done 事件与持久化 checkpoint_id。"""
+    if req.is_side_chat or req.session_id == 'side':
+        raise HTTPException(409, '请升级客户端，使用隔离的临时聊天入口。')
     return StreamingResponse(
         stream_samesoul_langgraph_turn(db=db, req=req),
         media_type="text/event-stream",

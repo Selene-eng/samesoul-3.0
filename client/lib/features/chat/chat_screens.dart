@@ -13,6 +13,7 @@ import 'doubao_for_you_feed.dart';
 import 'doubao_rich_outputs.dart';
 import 'media_generation_widgets.dart';
 import 'muse_feed_and_drawer.dart';
+import 'privacy_screens.dart';
 
 /// Tab 0：聊天主页（对齐豆包顶部居中悬浮形象胶囊 + 多方案交互式行程地图输出 + 回到底部 `↓` + 云电脑/Muse动态/点子/旁聊）
 class ChatHomeTab extends ConsumerStatefulWidget {
@@ -96,6 +97,23 @@ class _ChatHomeTabState extends ConsumerState<ChatHomeTab> {
             ),
           ),
 
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                const Icon(Icons.lock_outline, size: 16),
+                const SizedBox(width: 6),
+                const Expanded(child: Text('私人对话')),
+                TextButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const SharePersonalAgentScreen()),
+                  ),
+                  icon: const Icon(Icons.ios_share, size: 18),
+                  label: const Text('分享小同'),
+                ),
+              ],
+            ),
+          ),
           Expanded(
             child: Stack(
               children: [
@@ -1085,133 +1103,12 @@ class _EntryQuickChip extends StatelessWidget {
   }
 }
 
-/// 二级页：无痕旁聊
-class SideChatScreen extends StatefulWidget {
-  const SideChatScreen({super.key, this.title = '旁聊：帮我挑个周末餐厅'});
+class SideChatScreen extends StatelessWidget {
+  const SideChatScreen({super.key, this.title = '临时聊天'});
   final String title;
 
   @override
-  State<SideChatScreen> createState() => _SideChatScreenState();
-}
-
-class _SideChatScreenState extends State<SideChatScreen> {
-  final TextEditingController _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _send(SamesoulAppState state) {
-    if (_controller.text.trim().isEmpty) return;
-    state.sendSideChatMessage(_controller.text);
-    _controller.clear();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final state = SamesoulScope.of(context);
-    return SamesoulGradientScaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.title, style: SamesoulText.cardTitle),
-            const Text('无痕沙盒 · 随便问琐事不污染你的记忆文件夹', style: TextStyle(fontSize: 11.5, color: SamesoulColors.secondaryInk)),
-          ],
-        ),
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                for (final msg in state.sideChatMessages) ...[
-                  ChatBubbleItem(msg: msg, theme: state.homeTheme),
-                  const SizedBox(height: 10),
-                ],
-                const SizedBox(height: 12),
-                SamesoulCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        '💡 替朋友查东西或随口比价时，过程对话不会写入长期记忆，避免 AI 把别人的需求误记成你的习惯。',
-                        style: SamesoulText.rowSubtitle,
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SamesoulButton(
-                              label: '结束并仅把结论存入记忆',
-                              primary: true,
-                              onTap: () {
-                                Navigator.of(context).pop();
-                                showSamesoulToast(context, '旁聊结论已存入「偏好与工具配置」文件夹');
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          SamesoulButton(
-                            label: '阅后即焚',
-                            onTap: () {
-                              Navigator.of(context).pop();
-                              showSamesoulToast(context, '已无痕关闭，未写入任何记忆');
-                            },
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(SamesoulRadius.pill),
-                  boxShadow: SamesoulShadow.card,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _controller,
-                        onSubmitted: (_) => _send(state),
-                        decoration: const InputDecoration(
-                          hintText: '在无痕旁聊里继续说...',
-                          border: InputBorder.none,
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: () => _send(state),
-                      child: Container(
-                        width: 32,
-                        height: 32,
-                        decoration: const BoxDecoration(color: SamesoulColors.primary, shape: BoxShape.circle),
-                        child: const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 17),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const TemporaryPersonalAgentScreen();
 }
 
 /// 二级页：主动点子

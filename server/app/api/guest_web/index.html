@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>访客小同</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f4f6fa; color: #1a2436; font: 16px/1.6 system-ui, sans-serif; }
+    main { max-width: 680px; min-height: 100dvh; margin: auto; background: white; padding: 28px 20px; }
+    h1 { margin: 0; font-size: 26px; }
+    #status { color: #425471; }
+    #chat { min-height: 16vh; }
+    #chat p { padding: 10px 14px; border-radius: 12px; background: #edf2f9; white-space: pre-wrap; overflow-wrap: anywhere; }
+    #chat .mine { background: #e5ecff; }
+    form { display: flex; gap: 8px; align-items: end; }
+    textarea { flex: 1; min-width: 0; min-height: 70px; padding: 10px; border: 1px solid #b8c3d1; border-radius: 10px; font: inherit; }
+    button { border: 0; border-radius: 10px; background: #1647a6; color: white; padding: 10px 16px; font: inherit; }
+    button:disabled { opacity: .5; }
+    small { display: block; color: #425471; margin-top: 14px; }
+  </style>
+  <script src="/guest/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>访客小同</h1>
+    <p>访客对话，不使用主人的记忆、聊天或工具。</p>
+    <p id="status" role="status">正在检查邀请…</p>
+    <section id="chat" aria-label="本次对话" aria-live="polite"></section>
+    <form id="composer">
+      <textarea id="message" aria-label="输入消息" placeholder="问小同一个问题" maxlength="1500" required disabled></textarea>
+      <button id="send" disabled>发送</button>
+    </form>
+    <small>消息由隔离聊天模型处理。会话最长保留 24 小时；邀请到期或撤回后提前失效。请勿输入口令、验证码等敏感资料。</small>
+  </main>
+</body>
+</html>
